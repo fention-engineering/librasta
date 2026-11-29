@@ -293,3 +293,57 @@ void test_conformance_hb_in_start_client() {
 
     fixture_teardown();
 }
+
+void test_conformance_conreq_initializes_csr_and_ctsr() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    f.info.initial_sequence_number = 1000;
+
+    // Table 18, Down / ConnReq: [3] CS_R = SN_T - 1, CTS_R = T_local, send ConnResp -> Start
+    uint32_t before = cur_timestamp();
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 4711, 20, (unsigned char *)"0303", &f.hashing_context));
+    uint32_t after = cur_timestamp();
+
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_START, f.con.current_state);
+    CU_ASSERT_EQUAL(999, f.con.cs_r);
+    CU_ASSERT(f.con.cts_r - before <= after - before);
+    CU_ASSERT_EQUAL(501, f.con.sn_r);
+    CU_ASSERT_EQUAL(500, f.con.cs_t);
+    CU_ASSERT_EQUAL(4711, f.con.ts_r);
+
+    fixture_teardown();
+}
+
+void test_conformance_hb_in_start_sets_ctsr() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
+    f.con.sn_r = 501;
+    f.con.sn_t = 1001;
+    f.con.cs_r = 999;
+    f.con.cts_r = 100;
+
+    // 5.6.2, category [3]: HB is relevant for the timing supervision -> CTS_R = CTS_PDU
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 501, 1000, 4712, 150, &f.hashing_context));
+
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+    CU_ASSERT_EQUAL(150, f.con.cts_r);
+    CU_ASSERT_EQUAL(1000, f.con.cs_r);
+
+    fixture_teardown();
+}
+
+void test_conformance_retrresp_does_not_set_ctsr() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_RETRREQ);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = 100;
+
+    // 5.6.2, category [3]: RetrResp is not relevant for the timing supervision -> CTS_R unchanged
+    feed(createRetransmissionResponse(LOCAL_ID, REMOTE_ID, 12, 16, 0, 200, &f.hashing_context));
+
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_RETRRUN, f.con.current_state);
+    CU_ASSERT_EQUAL(100, f.con.cts_r);
+    CU_ASSERT_EQUAL(16, f.con.cs_r);
+    CU_ASSERT_EQUAL(13, f.con.sn_r);
+
+    fixture_teardown();
+}

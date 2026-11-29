@@ -119,12 +119,6 @@ void sr_remove_confirmed_messages(struct rasta_connection *con) {
 int sr_cts_in_seq(struct rasta_connection *con, rasta_config_sending *cfg, struct RastaPacket *packet) {
 
     if (packet->type == RASTA_TYPE_HB || packet->type == RASTA_TYPE_DATA || packet->type == RASTA_TYPE_RETRDATA) {
-        // Workaround rs 05.04.22
-        // what should happen if cts_r is 0 (i.e. no packet received yet)
-        if (con->cts_r == 0) {
-            return 1;
-        }
-
         // cts_in_seq := 0 <= CTS_PDU - CTS_R < T_max
         // Timestamps overflow (5.5.6.1), so the difference is evaluated modulo 2^32. A CTS_PDU that lies
         // before CTS_R results in a huge unsigned difference and thus fails the check.

@@ -43,9 +43,17 @@ void update_connection_attrs(struct rasta_connection *connection, struct RastaPa
     connection->ts_r = receivedPacket->timestamp;
 }
 
+static bool is_timing_relevant(struct RastaPacket *packet) {
+    // 3.1.9: messages of type Data, RetrData and HB are relevant for the timing supervision
+    return packet->type == RASTA_TYPE_HB || packet->type == RASTA_TYPE_DATA || packet->type == RASTA_TYPE_RETRDATA;
+}
+
 void update_confirmed_attrs(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
-    connection->cts_r = receivedPacket->confirmed_timestamp;
+    // 5.6.2, category [3]: CS_R = CS_PDU, and CTS_R = CTS_PDU only for messages that are relevant for the timing supervision
     connection->cs_r = receivedPacket->confirmed_sequence_number;
+    if (is_timing_relevant(receivedPacket)) {
+        connection->cts_r = receivedPacket->confirmed_timestamp;
+    }
 }
 
 int handle_discreq(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
@@ -161,7 +169,7 @@ int handle_retrreq(struct rasta_connection *connection, struct RastaPacket *rece
 
         // set values according to 5.6.2 [3]
         update_connection_attrs(connection, receivedPacket);
-        connection->cs_r = receivedPacket->confirmed_sequence_number;
+        update_confirmed_attrs(connection, receivedPacket);
 
         // cs_r updated, remove confirmed messages
         sr_remove_confirmed_messages(connection);
@@ -244,7 +252,7 @@ int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *rec
 
                 // set values according to 5.6.2 [3]
                 update_connection_attrs(connection, receivedPacket);
-                connection->cs_r = receivedPacket->confirmed_sequence_number;
+                update_confirmed_attrs(connection, receivedPacket);
             }
         }
     } else {
@@ -292,7 +300,7 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
             // set values according to 5.6.2 [3]
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "Heartbeat is valid connection successful");
             update_connection_attrs(connection, receivedPacket);
-            connection->cs_r = receivedPacket->confirmed_sequence_number;
+            update_confirmed_attrs(connection, receivedPacket);
 
             if (connection->config->kex.mode == KEY_EXCHANGE_MODE_NONE) {
                 // sequence number correct, ready to receive data
@@ -411,9 +419,10 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
 
             // same version, or lower version -> client has to decide -> send ConResp
 
-            // set values according to 5.6.2 [3]
+            // set values according to 5.6.2 [3], with CS_R = SN_T - 1 and CTS_R = T_local (Table 18, Down / ConnReq)
             update_connection_attrs(connection, receivedPacket);
-            update_confirmed_attrs(connection, receivedPacket);
+            connection->cs_r = connection->sn_t - 1;
+            connection->cts_r = cur_timestamp();
 
             // save N_SENDMAX of partner
             connection->connected_recv_buffer_size = connectionData.send_max;
@@ -482,7 +491,7 @@ void handle_conresp(struct rasta_connection *connection, struct RastaPacket *rec
 
                 // set values according to 5.6.2 [3]
                 update_connection_attrs(connection, receivedPacket);
-                connection->cs_r = receivedPacket->confirmed_sequence_number;
+                update_confirmed_attrs(connection, receivedPacket);
 
                 // update state, ready to send data
                 connection->current_state = RASTA_CONNECTION_UP;
