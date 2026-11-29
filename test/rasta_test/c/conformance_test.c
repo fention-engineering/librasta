@@ -1235,3 +1235,40 @@ void test_conformance_little_endian_encoding() {
     CU_ASSERT_EQUAL(0x18, bytes[1]);
     CU_ASSERT_EQUAL(0x1862, leShortToHost(bytes));
 }
+
+void test_conformance_length_field_is_checked() {
+    // 5.3.2: a PDU whose length field does not match the received data is not parsed
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 1, 2, 3, 4, &f.hashing_context);
+    struct RastaByteArray bytes = rastaModuleToBytes(&hb, &f.hashing_context);
+    hostShortTole(200, bytes.bytes);
+
+    struct RastaPacket parsed;
+    bytesToRastaPacket(bytes, &f.hashing_context, &parsed);
+    CU_ASSERT_FALSE(parsed.checksum_correct);
+    getRastamoduleLastError();
+
+    freeRastaByteArray(&bytes);
+    freeRastaByteArray(&hb.data);
+    freeRastaByteArray(&hb.checksum);
+    fixture_teardown();
+}
+
+void test_conformance_invalid_payload_structure() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = cur_timestamp();
+
+    // 5.5.10: the application message lengths have to match the payload
+    struct RastaPacket data = create_data(10, 16, 0, f.con.cts_r, 0x42);
+    hostShortTole(100, data.data.bytes);
+    CU_ASSERT_FALSE(messageDataValid(&data));
+    feed(data);
+
+    CU_ASSERT_EQUAL(10, f.con.sn_r);
+    CU_ASSERT_EQUAL(0, fifo_get_size(f.con.fifo_receive));
+
+    fixture_teardown();
+}

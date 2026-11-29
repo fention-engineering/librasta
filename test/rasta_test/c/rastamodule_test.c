@@ -172,7 +172,7 @@ void testRedundancyConversionWithoutChecksum() {
     r.data.bytes[0] = 0x11;
     r.data.bytes[1] = 0x22;
 
-    packet_to_test.length = 50;
+    packet_to_test.length = 46; // 8 byte header + 38 byte SR PDU, no checksum
     packet_to_test.reserve = 0;
     packet_to_test.sequence_number = 1;
     packet_to_test.checksum_type = crc_init_opt_a();

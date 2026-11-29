@@ -139,6 +139,8 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_defer_timeout", test_conformance_defer_timeout);
     CU_add_test(pSuiteRasta, "test_conformance_server_down_state", test_conformance_server_down_state);
     CU_add_test(pSuiteRasta, "test_conformance_little_endian_encoding", test_conformance_little_endian_encoding);
+    CU_add_test(pSuiteRasta, "test_conformance_length_field_is_checked", test_conformance_length_field_is_checked);
+    CU_add_test(pSuiteRasta, "test_conformance_invalid_payload_structure", test_conformance_invalid_payload_structure);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

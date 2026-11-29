@@ -728,6 +728,15 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
         return 0;
     }
 
+    // the payload of Data and RetrData messages has to have the structure defined in 5.5.10
+    if ((receivedPacket->type == RASTA_TYPE_DATA || receivedPacket->type == RASTA_TYPE_RETRDATA) && !messageDataValid(receivedPacket)) {
+        logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received data packet with invalid payload structure");
+
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        return 0;
+    }
+
     // check sequency number range
     if (!sr_sn_range_valid(con, &con->config->sending, receivedPacket)) {
         logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received packet sn range invalid");

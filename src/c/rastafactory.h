@@ -236,6 +236,13 @@ struct RastaPacket createRetransmittedDataMessage(uint32_t receiver_id, uint32_t
                                                   uint32_t timestamp, uint32_t confirmed_timestamp, struct RastaMessageData data, rasta_hashing_context_t *hashing_context);
 
 /**
+ * checks whether the payload of a Data or RetrData message has the structure defined in 5.5.10
+ * @param p the packet
+ * @return true if the payload consists of complete application messages only
+ */
+bool messageDataValid(struct RastaPacket *p);
+
+/**
  * extracts the additional data for data message and retransmitted data message
  * @param p the received RaSTA packet
  * @return the extracted message data

@@ -360,11 +360,30 @@ struct RastaPacket createDataMessage(uint32_t receiver_id, uint32_t sender_id, u
     return p;
 }
 
-struct RastaMessageData extractMessageData(struct RastaPacket *p) {
+bool messageDataValid(struct RastaPacket *p) {
+    // 5.5.10, Table 16: the payload consists of at least one application message, each prefixed with its length.
+    // The application messages have to fill the payload exactly.
     unsigned int current_length = 0;
     unsigned int counter = 0;
 
     while (current_length < p->data.length) {
+        if (current_length + 2 > p->data.length) {
+            return false;
+        }
+        current_length += 2u + leShortToHost(&p->data.bytes[current_length]);
+        counter++;
+    }
+
+    return counter > 0 && current_length == p->data.length;
+}
+
+struct RastaMessageData extractMessageData(struct RastaPacket *p) {
+    unsigned int current_length = 0;
+    unsigned int counter = 0;
+
+    // only complete application messages are extracted, see messageDataValid()
+    while (current_length + 2 <= p->data.length &&
+           current_length + 2u + leShortToHost(&p->data.bytes[current_length]) <= p->data.length) {
         const uint16_t length = leShortToHost(&p->data.bytes[0 + current_length]);
 
         current_length += length + 2;

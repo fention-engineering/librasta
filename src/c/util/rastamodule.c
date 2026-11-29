@@ -148,6 +148,14 @@ void bytesToRastaPacket(struct RastaByteArray data, rasta_hashing_context_t *has
     // length
     result->length = leShortToHost(&data.bytes[0]);
 
+    if (result->length != data.length) {
+        // 5.3.2: the message length is the length of the entire PDU. If it does not match the received data, the
+        // PDU is corrupted. It is treated like a PDU with a wrong safety code and must not be parsed any further.
+        rmemset(result, 0, sizeof(*result));
+        rastamodule_lasterror = RASTA_ERRORS_PACKAGE_LENGTH_INVALID;
+        return;
+    }
+
     // type
     result->type = (rasta_conn_type)leShortToHost(&data.bytes[2]);
 
