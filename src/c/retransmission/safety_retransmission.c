@@ -306,16 +306,6 @@ void sr_reset_connection(struct rasta_connection *connection) {
 
     disable_timed_event(&connection->send_heartbeat_event);
     disable_timed_event(&connection->timeout_event);
-
-    // set all error counters to 0
-    struct rasta_error_counters error_counters;
-    error_counters.address = 0;
-    error_counters.cs = 0;
-    error_counters.safety = 0;
-    error_counters.sn = 0;
-    error_counters.type = 0;
-
-    connection->errors = error_counters;
 }
 
 void sr_close_connection(struct rasta_connection *connection, rasta_disconnect_reason reason, unsigned short details) {
@@ -365,6 +355,10 @@ void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_conf
 void sr_init_connection(struct rasta_connection *connection, rasta_role role) {
     sr_reset_connection(connection);
     connection->role = role;
+
+    // 5.5.5: all error counters are reset when a connection is set up. They are kept when the connection is
+    // closed, so that they are still available for diagnosis.
+    memset(&connection->errors, 0, sizeof(connection->errors));
 
     // initalize diagnostic interval and store it in connection
     // sr_diagnostic_interval_init(connection, cfg);

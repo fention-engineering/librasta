@@ -993,3 +993,17 @@ void test_conformance_error_counters() {
 
     fixture_teardown();
 }
+
+void test_conformance_error_counters_kept_on_close() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.errors.safety = 3;
+
+    // 5.5.5: the error counters are reset on connection setup, not on closing
+    sr_close_connection(&f.con, RASTA_DISC_REASON_USERREQUEST, 0);
+    CU_ASSERT_EQUAL(3, f.con.errors.safety);
+
+    sr_init_connection(&f.con, RASTA_ROLE_CLIENT);
+    CU_ASSERT_EQUAL(0, f.con.errors.safety);
+
+    fixture_teardown();
+}
