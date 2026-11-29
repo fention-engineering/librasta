@@ -121,6 +121,9 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_flow_control_mwa", test_conformance_flow_control_mwa);
     CU_add_test(pSuiteRasta, "test_conformance_receive_buffer_full", test_conformance_receive_buffer_full);
     CU_add_test(pSuiteRasta, "test_conformance_th_restarted_on_every_message", test_conformance_th_restarted_on_every_message);
+    CU_add_test(pSuiteRasta, "test_conformance_server_arms_ti_and_th_on_conreq", test_conformance_server_arms_ti_and_th_on_conreq);
+    CU_add_test(pSuiteRasta, "test_conformance_heartbeat_in_start", test_conformance_heartbeat_in_start);
+    CU_add_test(pSuiteRasta, "test_conformance_ti_expires_in_start", test_conformance_ti_expires_in_start);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

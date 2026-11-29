@@ -32,3 +32,6 @@ void test_conformance_flow_control_nsendmax();
 void test_conformance_flow_control_mwa();
 void test_conformance_receive_buffer_full();
 void test_conformance_th_restarted_on_every_message();
+void test_conformance_server_arms_ti_and_th_on_conreq();
+void test_conformance_heartbeat_in_start();
+void test_conformance_ti_expires_in_start();

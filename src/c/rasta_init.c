@@ -46,11 +46,9 @@ void init_send_key_exchange_event(timed_event *ev, struct timed_event_data *carr
 }
 
 void init_connection_events(struct rasta_handle *h, struct rasta_connection *connection) {
-    init_handshake_timeout_event(&connection->handshake_timeout_event, h->config->sending.t_max);
     init_connection_timeout_event(&connection->timeout_event, &connection->timeout_carry_data, connection);
     init_send_heartbeat_event(&connection->send_heartbeat_event, &connection->timeout_carry_data, connection);
 
-    add_timed_event(h->ev_sys, &connection->handshake_timeout_event);
     add_timed_event(h->ev_sys, &connection->timeout_event);
     add_timed_event(h->ev_sys, &connection->send_heartbeat_event);
 #ifdef ENABLE_OPAQUE

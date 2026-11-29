@@ -41,10 +41,19 @@ bool sr_ti_expired(struct rasta_connection *con) {
 }
 
 int sr_handle_ti_expired(struct rasta_connection *con) {
+    bool server_handshake = con->role == RASTA_ROLE_SERVER && con->current_state == RASTA_CONNECTION_START;
+
     // 5.6.2, Table 18, event "Zeitspanne ankommende Nachrichten (T_i)": [1] send DiscReq(4) -> Closed
     fire_on_heartbeat_timeout(sr_create_notification_result(NULL, con));
     sr_close_connection(con, RASTA_DISC_REASON_TIMEOUT, 0);
     logger_log(con->logger, LOG_LEVEL_INFO, "RaSTA T_i", "T_i expired - disconnected");
+
+    if (server_handshake) {
+        // The handshake of a server failed while it is waiting in rasta_accept(). The server keeps waiting for
+        // a new connection request, so the redundancy channel is opened again (5.6.3) and the event loop continues.
+        redundancy_channel_init(con->redundancy_channel);
+        return 0;
+    }
     return 1;
 }
 
@@ -567,19 +576,23 @@ struct rasta_connection *sr_connect(struct rasta_handle *h) {
 
     // fire connection state changed event
     fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
+
+    // 5.5.6.2 / Table 14: on sending the ConnReq, T_i is started with T_max (CTS_R = T_local). If it expires in
+    // state Start, the connection is closed with DiscReq(4) (Table 18).
+    connection->hb_locked = 0;
+    sr_restart_ti(connection);
+
     // Wait for connection response
-
-    enable_timed_event(&connection->handshake_timeout_event);
-
     logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA CONNECT", "awaiting connection response from %d", connection->remote_id);
     log_main_loop_state(h, h->ev_sys, "event-system started");
     event_system_start(h->ev_sys);
 
-    disable_timed_event(&connection->handshake_timeout_event);
-
     // What happened? Timeout, or user abort, or success?
     if (connection->current_state != RASTA_CONNECTION_UP) {
-        redundancy_channel_close(connection, connection->redundancy_channel);
+        if (connection->current_state != RASTA_CONNECTION_CLOSED) {
+            // the event loop was left without completing the handshake (e.g. cancelled by the application)
+            sr_close_connection(connection, RASTA_DISC_REASON_USERREQUEST, 0);
+        }
         return NULL;
     }
 

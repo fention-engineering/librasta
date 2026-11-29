@@ -4,6 +4,7 @@
 #include "../../../src/c/rasta_connection.h"
 #include "../../../src/c/retransmission/handlers.h"
 #include "../../../src/c/retransmission/safety_retransmission.h"
+#include "../../../src/c/transport/events.h"
 #include "../../../src/c/transport/transport.h"
 #include "../../../src/c/util/rmemory.h"
 
@@ -816,5 +817,73 @@ void test_conformance_th_restarted_on_every_message() {
 
     CU_ASSERT_NOT_EQUAL(0, f.con.send_heartbeat_event.last_call);
 
+    fixture_teardown();
+}
+
+void test_conformance_server_arms_ti_and_th_on_conreq() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    f.info.initial_sequence_number = 1000;
+
+    // Table 14: T_i is started with T_max on receipt of the ConnReq
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 4711, 20, (unsigned char *)"0303", &f.hashing_context));
+
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_START, f.con.current_state);
+    CU_ASSERT_TRUE(f.con.timeout_event.enabled);
+    CU_ASSERT(f.con.t_i >= f.info.sending.t_max - 20 && f.con.t_i < f.info.sending.t_max);
+    CU_ASSERT_TRUE(f.con.send_heartbeat_event.enabled);
+
+    fixture_teardown();
+}
+
+void test_conformance_heartbeat_in_start() {
+    struct RastaPacket sent;
+
+    // Table 18, event T_h in Start: the server sends a heartbeat ...
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
+    f.con.heartbeat_handle.logger = &f.logger;
+    struct timed_event_data carry = {.handle = &f.con.heartbeat_handle, .connection = &f.con};
+    heartbeat_send_event(&carry, -1);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_HB, sent.type);
+    free_packet(&sent);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_START, f.con.current_state);
+    fixture_teardown();
+
+    // ... the client does not
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_START);
+    f.con.heartbeat_handle.logger = &f.logger;
+    carry.handle = &f.con.heartbeat_handle;
+    carry.connection = &f.con;
+    heartbeat_send_event(&carry, -1);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+    fixture_teardown();
+}
+
+void test_conformance_ti_expires_in_start() {
+    // Table 18, event T_i in Start: [1] send DiscReq(4) -> Closed
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_START);
+    f.con.heartbeat_handle.logger = &f.logger;
+    struct timed_event_data carry = {.handle = &f.con.heartbeat_handle, .connection = &f.con};
+    CU_ASSERT_EQUAL(1, event_connection_expired(&carry, -1));
+    assert_sent_discreq(RASTA_DISC_REASON_TIMEOUT);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    fixture_teardown();
+
+    // a server waiting in rasta_accept() keeps waiting for a new connection request
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
+    f.con.heartbeat_handle.logger = &f.logger;
+    f.channel.seq_rx = 5;
+    f.channel.seq_tx = 5;
+    f.channel.defer_q = deferqueue_init(2);
+    f.channel.diagnostics_packet_buffer = deferqueue_init(2);
+    carry.handle = &f.con.heartbeat_handle;
+    carry.connection = &f.con;
+    CU_ASSERT_EQUAL(0, event_connection_expired(&carry, -1));
+    assert_sent_discreq(RASTA_DISC_REASON_TIMEOUT);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    CU_ASSERT_EQUAL(0, f.channel.seq_rx);
+    CU_ASSERT_EQUAL(0, f.channel.seq_tx);
+    deferqueue_destroy(&f.channel.defer_q);
+    deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
     fixture_teardown();
 }

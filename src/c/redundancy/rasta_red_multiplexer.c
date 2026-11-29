@@ -155,25 +155,6 @@ void handle_received_data(redundancy_mux *mux, unsigned char *buffer, ssize_t le
     freeRastaByteArray(&test.key);
 }
 
-int channel_timeout_event(void *carry_data, int fd) {
-    UNUSED(carry_data);
-    UNUSED(fd);
-    // Escape the event loop
-    return 1;
-}
-
-/**
- * initializes the timeout event
- * @param event the event
- * @param t_data the carry data for the first event
- * @param mux the redundancy multiplexer that will contain the channels
- */
-void init_handshake_timeout_event(timed_event *event, int channel_timeout_ms) {
-    memset(event, 0, sizeof(timed_event));
-    event->callback = channel_timeout_event;
-    event->interval = channel_timeout_ms * NS_PER_MS;
-}
-
 /* ----------------------------*/
 
 void redundancy_mux_allocate_channels(struct rasta_handle *h, redundancy_mux *mux, rasta_config_info *config) {

@@ -141,8 +141,6 @@ typedef struct rasta_connection {
     // Flag to tell the caller that the connection was established in the last event loop run
     bool is_new;
 
-    timed_event handshake_timeout_event;
-
     /**
      * the event operating the heartbeats on this connection
      */

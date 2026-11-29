@@ -483,6 +483,12 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
             // Send connection response immediately (don't go through packet batching)
             sr_send_packet(connection, &conresp);
 
+            // Table 14: T_i is started with T_max on receipt of the ConnReq (CTS_R = T_local), and the server
+            // sends heartbeats in state Start (Table 18, event T_h)
+            connection->hb_locked = 0;
+            sr_restart_ti(connection);
+            enable_timed_event(&connection->send_heartbeat_event);
+
             freeRastaByteArray(&conresp.data);
             freeRastaByteArray(&conresp.checksum);
         } else {

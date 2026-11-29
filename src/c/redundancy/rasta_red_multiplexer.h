@@ -19,13 +19,6 @@ struct receive_event_data;
 struct rasta_handle;
 
 /**
- * initialize the event handling channel timeouts and the corresponding carry data
- * @param event the event to initialize
- * @param channel_timeout_ms the timeout (in ms) to initialize the event with
- */
-void init_handshake_timeout_event(timed_event *event, int channel_timeout_ms);
-
-/**
  * representation of a redundancy layer multiplexer.
  * is used to handle multiple redundancy channels.
  */

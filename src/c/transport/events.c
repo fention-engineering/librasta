@@ -159,9 +159,10 @@ int event_connection_expired(void *carry_data, int fd) {
     }
 
     // connection is valid, check current state
-    if (connection->current_state == RASTA_CONNECTION_UP || connection->current_state == RASTA_CONNECTION_RETRREQ || connection->current_state == RASTA_CONNECTION_RETRRUN) {
+    if (connection->current_state == RASTA_CONNECTION_START || connection->current_state == RASTA_CONNECTION_UP ||
+        connection->current_state == RASTA_CONNECTION_RETRREQ || connection->current_state == RASTA_CONNECTION_RETRRUN) {
         // T_i expired -> close connection
-        sr_handle_ti_expired(connection);
+        return sr_handle_ti_expired(connection);
     }
 
     disable_timed_event(&connection->send_heartbeat_event);
@@ -183,8 +184,9 @@ int heartbeat_send_event(void *carry_data, int fd) {
         return 0;
     }
 
-    // connection is valid, check current state
-    if (connection->current_state == RASTA_CONNECTION_UP || connection->current_state == RASTA_CONNECTION_RETRREQ || connection->current_state == RASTA_CONNECTION_RETRRUN) {
+    // connection is valid, check current state. In state Start only the server sends heartbeats (Table 18, event T_h)
+    if (connection->current_state == RASTA_CONNECTION_UP || connection->current_state == RASTA_CONNECTION_RETRREQ || connection->current_state == RASTA_CONNECTION_RETRRUN ||
+        (connection->current_state == RASTA_CONNECTION_START && connection->role == RASTA_ROLE_SERVER)) {
         // 5.5.9 rule 2: pending data is sent first and replaces the heartbeat
         sr_send_heartbeat_or_pending_data(connection);
 
