@@ -135,8 +135,22 @@ rasta *rasta_lib_init_configuration(rasta_config_info *config, log_level log_lev
     // create send queue
     connection->fifo_send = fifo_init(2 * connection->config->sending.max_packet);
 
-    // init receive queue
-    connection->fifo_receive = fifo_init(connection->config->receive.max_recvqueue_size);
+    // 7.2: MWA has to be smaller than N_sendmax, otherwise the receiver would wait for more messages than the
+    // sender is allowed to send without confirmation (5.5.9 rule 3)
+    if (config->sending.mwa >= config->sending.send_max) {
+        unsigned short mwa = config->sending.send_max > 0 ? (unsigned short)(config->sending.send_max - 1) : 0;
+        logger_log(h->logger, LOG_LEVEL_ERROR, "RaSTA init", "MWA (%u) has to be smaller than N_sendmax (%u), using MWA = %u",
+                   config->sending.mwa, config->sending.send_max, mwa);
+        config->sending.mwa = mwa;
+    }
+
+    // init receive queue. N_sendmax is announced as the size of the receive buffer in messages (5.4.2, 5.5.9),
+    // so the buffer has to hold at least N_sendmax messages with up to N_maxPaket application messages each.
+    unsigned int receive_buffer_size = config->sending.send_max * config->sending.max_packet;
+    if (receive_buffer_size < config->receive.max_recvqueue_size) {
+        receive_buffer_size = config->receive.max_recvqueue_size;
+    }
+    connection->fifo_receive = fifo_init(receive_buffer_size);
 
     init_connection_events(h, connection);
 

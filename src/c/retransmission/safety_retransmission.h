@@ -145,6 +145,27 @@ void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacke
 void sr_restart_ti(struct rasta_connection *con);
 
 /**
+ * checks whether another message may be sent according to N_sendmax of the receiver (5.5.9 rule 1)
+ * @param con the connection
+ * @return true if sending is allowed
+ */
+bool sr_flow_control_allows_sending(struct rasta_connection *con);
+
+/**
+ * sends a confirmation if the number of received and unconfirmed messages reached MWA (5.5.9 rule 3)
+ * @param con the connection
+ */
+void sr_acknowledge_if_mwa_reached(struct rasta_connection *con);
+
+/**
+ * checks whether all application messages of a Data or RetrData message fit into the receive buffer
+ * @param con the connection
+ * @param packet the received message
+ * @return true if there is enough space
+ */
+bool sr_receive_buffer_has_space(struct rasta_connection *con, struct RastaPacket *packet);
+
+/**
  * sends pending application data, or a heartbeat if no application data is waiting (5.5.9 rule 2)
  * @param con the connection
  */

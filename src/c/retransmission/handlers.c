@@ -100,6 +100,12 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
 
                 // valid data packet received
                 // read application messages and push into queue
+                if (!sr_receive_buffer_has_space(connection, receivedPacket)) {
+                    // The receive buffer is full (5.5.9): the message is not taken over and not confirmed.
+                    // As SN_R is not increased, the next message triggers a retransmission (5.5.11).
+                    logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "receive buffer full, message not taken over");
+                    return 0;
+                }
                 sr_add_app_messages_to_buffer(connection, receivedPacket);
                 result = 1;
 
@@ -122,6 +128,12 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
         } else if (connection->current_state == RASTA_CONNECTION_RETRRUN) {
             if (sr_cts_in_seq(connection, &connection->config->sending, receivedPacket)) {
                 // 5.6.2: [3] -> Up. A regular data message completes the retransmission (5.5.11).
+                if (!sr_receive_buffer_has_space(connection, receivedPacket)) {
+                    // The receive buffer is full (5.5.9): the message is not taken over and not confirmed.
+                    // As SN_R is not increased, the next message triggers a retransmission (5.5.11).
+                    logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "receive buffer full, message not taken over");
+                    return 0;
+                }
                 sr_add_app_messages_to_buffer(connection, receivedPacket);
                 result = 1;
 
@@ -268,6 +280,12 @@ int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *rec
             } else {
                 // cts is in seq -> add data to receive buffer
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "Process RetrData", "CTS in seq, adding messages to buffer");
+                if (!sr_receive_buffer_has_space(connection, receivedPacket)) {
+                    // The receive buffer is full (5.5.9): the message is not taken over and not confirmed.
+                    // As SN_R is not increased, the next message triggers a retransmission (5.5.11).
+                    logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "receive buffer full, message not taken over");
+                    return 0;
+                }
                 sr_add_app_messages_to_buffer(connection, receivedPacket);
                 result = 1;
 
@@ -463,7 +481,7 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Send Connection Response - waiting for Heartbeat");
 
             // Send connection response immediately (don't go through packet batching)
-            redundancy_mux_send(connection->redundancy_channel, &conresp, connection->role);
+            sr_send_packet(connection, &conresp);
 
             freeRastaByteArray(&conresp.data);
             freeRastaByteArray(&conresp.checksum);

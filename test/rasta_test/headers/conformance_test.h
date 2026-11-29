@@ -28,3 +28,6 @@ void test_conformance_retrreq_in_start();
 void test_conformance_data_cts_is_taken_at_senddata();
 void test_conformance_no_heartbeat_while_data_pending();
 void test_conformance_retransmission_completed_with_pending_data();
+void test_conformance_flow_control_nsendmax();
+void test_conformance_flow_control_mwa();
+void test_conformance_receive_buffer_full();

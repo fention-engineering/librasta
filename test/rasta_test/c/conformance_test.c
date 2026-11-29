@@ -88,6 +88,7 @@ static void fixture_setup(rasta_role role, rasta_sr_state state) {
     f.con.config = &f.info;
     f.con.logger = &f.logger;
     f.con.hb_locked = 0;
+    f.con.connected_recv_buffer_size = f.info.sending.send_max;
 
     f.handle.config = &f.info;
     f.handle.logger = &f.logger;
@@ -733,6 +734,75 @@ void test_conformance_retransmission_completed_with_pending_data() {
     CU_ASSERT_EQUAL(100, sent.confirmed_timestamp);
     free_packet(&sent);
     CU_ASSERT_FALSE(pop_sent(&sent));
+
+    fixture_teardown();
+}
+
+void test_conformance_flow_control_nsendmax() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.connected_recv_buffer_size = 2;
+    f.con.sn_t = 20;
+    f.con.cs_r = 17;
+    CU_ASSERT_EQUAL(0, send_app_message(0x01));
+
+    // 5.5.9 rule 1: SN 18 and 19 are unconfirmed, N_sendmax = 2 of the receiver is reached
+    data_send_event(&f.con.send_handle, -1);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // rule 4: a confirmation (e.g. by a RetrReq) allows sending again
+    f.con.cs_r = 18;
+    data_send_event(&f.con.send_handle, -1);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DATA, sent.type);
+    free_packet(&sent);
+
+    fixture_teardown();
+}
+
+void test_conformance_flow_control_mwa() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.info.sending.mwa = 3;
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 19;
+    f.con.cs_t = 9;
+    f.con.cs_t_sent = 9;
+    f.con.cts_r = cur_timestamp();
+
+    // 5.5.9 rule 3: after MWA received and unconfirmed messages an additional confirmation is sent
+    struct RastaPacket sent;
+    feed(create_data(10, 19, 0, f.con.cts_r, 1));
+    feed(create_data(11, 19, 0, f.con.cts_r, 2));
+    CU_ASSERT_FALSE(pop_sent(&sent));
+    feed(create_data(12, 19, 0, f.con.cts_r, 3));
+
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_HB, sent.type);
+    CU_ASSERT_EQUAL(12, sent.confirmed_sequence_number);
+    free_packet(&sent);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    fixture_teardown();
+}
+
+void test_conformance_receive_buffer_full() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    fifo_destroy(&f.con.fifo_receive);
+    f.con.fifo_receive = fifo_init(1);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 19;
+    f.con.cts_r = cur_timestamp();
+
+    feed(create_data(10, 19, 0, f.con.cts_r, 1));
+    CU_ASSERT_EQUAL(11, f.con.sn_r);
+
+    // the receive buffer is full: the message must not be dropped silently, it is not taken over
+    feed(create_data(11, 19, 0, f.con.cts_r, 2));
+    CU_ASSERT_EQUAL(11, f.con.sn_r);
+    CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_receive));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
 
     fixture_teardown();
 }

@@ -85,10 +85,6 @@ void sr_add_app_messages_to_buffer(struct rasta_connection *con, struct RastaPac
     logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA add to buffer", "received %d application messages", received_data.count);
 
     for (unsigned int i = 0; i < received_data.count; ++i) {
-        if (fifo_full(con->fifo_receive)) {
-            logger_log(con->logger, LOG_LEVEL_INFO, "RaSTA add to buffer", "discarding %d application messages because receive queue is full", received_data.count - i);
-            break;
-        }
 
         // push into queue
         struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
@@ -106,6 +102,44 @@ void sr_add_app_messages_to_buffer(struct rasta_connection *con, struct RastaPac
     }
 
     freeRastaMessageData(&received_data);
+}
+
+bool sr_flow_control_allows_sending(struct rasta_connection *con) {
+    if (con->connected_recv_buffer_size < 0) {
+        // N_sendmax of the receiver is not known yet
+        return true;
+    }
+    // 5.5.9 rule 1: the number of sent and unconfirmed messages must not exceed N_sendmax of the receiver.
+    // All messages up to and including CS_R are confirmed, SN_T is the next sequence number to send.
+    uint32_t unconfirmed = (uint32_t)(con->sn_t - 1 - con->cs_r);
+    return unconfirmed < (uint32_t)con->connected_recv_buffer_size;
+}
+
+void sr_acknowledge_if_mwa_reached(struct rasta_connection *con) {
+    if (con->current_state != RASTA_CONNECTION_UP && con->current_state != RASTA_CONNECTION_RETRREQ &&
+        con->current_state != RASTA_CONNECTION_RETRRUN) {
+        return;
+    }
+    // 5.5.9 rule 3: an additional confirmation is sent as soon as the number of received, unconfirmed and
+    // formally correct messages reaches MWA. The sequence numbers of received formally correct messages are
+    // consecutive, so the number of unconfirmed messages is CS_T - (CS_PDU of the last sent message).
+    uint32_t unconfirmed_received = (uint32_t)(con->cs_t - con->cs_t_sent);
+    if (unconfirmed_received >= con->config->sending.mwa) {
+        logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA flow control", "MWA reached, sending confirmation");
+        // pending data is sent as confirmation instead of an additional heartbeat (rule 1 still applies)
+        sr_send_heartbeat_or_pending_data(con);
+    }
+}
+
+bool sr_receive_buffer_has_space(struct rasta_connection *con, struct RastaPacket *packet) {
+    // count the application messages in the packet (5.5.10)
+    unsigned int count = 0;
+    unsigned int offset = 0;
+    while (offset + 2 <= packet->data.length) {
+        offset += 2 + leShortToHost(&packet->data.bytes[offset]);
+        count++;
+    }
+    return con->fifo_receive->max_size - fifo_get_size(con->fifo_receive) >= count;
 }
 
 void sr_send_heartbeat_or_pending_data(struct rasta_connection *con) {
@@ -381,7 +415,7 @@ void sr_retransmit_data(rasta_connection *connection) {
         sr_store_for_retransmission(connection, &new_p, data.sequence_number);
 
         // send packet
-        redundancy_mux_send(connection->redundancy_channel, &data, connection->role);
+        sr_send_packet(connection, &data);
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA retransmission", "retransmitted packet with old sn=%lu",
                    (long unsigned int)old_p.sequence_number);
 
@@ -520,7 +554,7 @@ struct rasta_connection *sr_connect(struct rasta_handle *h) {
     connection->sn_i = connection->sn_t;
 
     // Send connection request immediately (don't go through packet batching)
-    redundancy_mux_send(connection->redundancy_channel, &conreq, connection->role);
+    sr_send_packet(connection, &conreq);
 
     // increase sequence number
     connection->sn_t++;
@@ -716,6 +750,10 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
     const int result = handle_received_packet(con, receivedPacket);
     freeRastaByteArray(&receivedPacket->data);
     freeRastaByteArray(&receivedPacket->checksum);
+
+    // 5.5.2 step 11: check the rules of the flow control
+    sr_acknowledge_if_mwa_reached(con);
+
     return result;
 }
 

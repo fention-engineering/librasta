@@ -186,6 +186,11 @@ typedef struct rasta_connection {
     int connected_recv_buffer_size;
 
     /**
+     * the CS_PDU of the last sent message, i.e. the last received message that has been confirmed (5.5.9 rule 3)
+     */
+    uint32_t cs_t_sent;
+
+    /**
      * defines if who started the connection
      * Client: Connection request sent
      * Server: Connection request received

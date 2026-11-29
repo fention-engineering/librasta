@@ -117,6 +117,9 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_data_cts_is_taken_at_senddata", test_conformance_data_cts_is_taken_at_senddata);
     CU_add_test(pSuiteRasta, "test_conformance_no_heartbeat_while_data_pending", test_conformance_no_heartbeat_while_data_pending);
     CU_add_test(pSuiteRasta, "test_conformance_retransmission_completed_with_pending_data", test_conformance_retransmission_completed_with_pending_data);
+    CU_add_test(pSuiteRasta, "test_conformance_flow_control_nsendmax", test_conformance_flow_control_nsendmax);
+    CU_add_test(pSuiteRasta, "test_conformance_flow_control_mwa", test_conformance_flow_control_mwa);
+    CU_add_test(pSuiteRasta, "test_conformance_receive_buffer_full", test_conformance_receive_buffer_full);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

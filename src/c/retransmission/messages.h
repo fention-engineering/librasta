@@ -40,6 +40,15 @@ typedef enum {
     RASTA_DISC_REASON_PROTOCOLERROR = 8
 } rasta_disconnect_reason;
 
+struct RastaPacket;
+
+/**
+ * passes a PDU of the safety and retransmission layer to the redundancy layer (5.5.1 step 11)
+ * @param connection the connection which should be used
+ * @param packet the PDU
+ */
+void sr_send_packet(struct rasta_connection *connection, struct RastaPacket *packet);
+
 void sendDisconnectionRequest(struct rasta_connection *connection, rasta_disconnect_reason reason, unsigned short details);
 void sendHeartbeat(struct rasta_connection *connection, char reschedule_manually);
 void sendRetransmissionRequest(struct rasta_connection *connection);

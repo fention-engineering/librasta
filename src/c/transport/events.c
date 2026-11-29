@@ -215,6 +215,12 @@ int data_send_event(void *carry_data, int fd) {
             send_backlog_size = retransmission_available_size;
         }
 
+        if (!sr_flow_control_allows_sending(con)) {
+            // 5.5.9 rule 1: N_sendmax of the receiver is reached, wait for a confirmation
+            logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA send handler", "N_sendmax of the receiver reached, waiting for confirmation");
+            send_backlog_size = 0;
+        }
+
         if (send_backlog_size > 0) {
             logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA send handler", "Messages waiting to be sent: %d",
                        sr_send_queue_item_count(con));
@@ -260,7 +266,7 @@ int data_send_event(void *carry_data, int fd) {
 
             sr_store_for_retransmission(con, &packet, data.sequence_number);
 
-            redundancy_mux_send(con->redundancy_channel, &data, con->role);
+            sr_send_packet(con, &data);
 
             logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA send handler", "Sent data packet from queue");
 

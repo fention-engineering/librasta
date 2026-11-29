@@ -4,6 +4,13 @@
 #include "../rastahandle.h"
 #include "protocol.h"
 
+void sr_send_packet(struct rasta_connection *connection, struct RastaPacket *packet) {
+    redundancy_mux_send(connection->redundancy_channel, packet, connection->role);
+
+    // every sent message confirms the received messages up to its CS_PDU (used for MWA, 5.5.9 rule 3)
+    connection->cs_t_sent = packet->confirmed_sequence_number;
+}
+
 /**
  * send a DiscReq to the specified host
  * @param connection the connection which should be used
@@ -21,7 +28,7 @@ void sendDisconnectionRequest(struct rasta_connection *connection, rasta_disconn
                                                             connection->sn_t, connection->cs_t,
                                                             cur_timestamp(), connection->ts_r, disconnectionData, &connection->redundancy_channel->mux->sr_hashing_context);
 
-    redundancy_mux_send(connection->redundancy_channel, &discReq, connection->role);
+    sr_send_packet(connection, &discReq);
 
     freeRastaByteArray(&discReq.data);
     freeRastaByteArray(&discReq.checksum);
@@ -37,7 +44,7 @@ void sendHeartbeat(struct rasta_connection *connection, char reschedule_manually
     struct RastaPacket hb = createHeartbeat(connection->remote_id, connection->my_id, connection->sn_t,
                                             connection->cs_t, cur_timestamp(), connection->ts_r, &connection->redundancy_channel->mux->sr_hashing_context);
 
-    redundancy_mux_send(connection->redundancy_channel, &hb, connection->role);
+    sr_send_packet(connection, &hb);
     freeRastaByteArray(&hb.data);
     freeRastaByteArray(&hb.checksum);
 
@@ -52,7 +59,7 @@ void sendRetransmissionRequest(struct rasta_connection *connection) {
                                                              connection->sn_t, connection->cs_t, cur_timestamp(),
                                                              connection->ts_r, &connection->redundancy_channel->mux->sr_hashing_context);
 
-    redundancy_mux_send(connection->redundancy_channel, &retrreq, connection->role);
+    sr_send_packet(connection, &retrreq);
     freeRastaByteArray(&retrreq.data);
     freeRastaByteArray(&retrreq.checksum);
 
@@ -64,7 +71,7 @@ void sendRetransmissionResponse(struct rasta_connection *connection) {
                                                                connection->sn_t, connection->cs_t, cur_timestamp(),
                                                                connection->ts_r, &connection->redundancy_channel->mux->sr_hashing_context);
 
-    redundancy_mux_send(connection->redundancy_channel, &retrresp, connection->role);
+    sr_send_packet(connection, &retrresp);
     freeRastaByteArray(&retrresp.data);
     freeRastaByteArray(&retrresp.checksum);
     connection->sn_t = connection->sn_t + 1;

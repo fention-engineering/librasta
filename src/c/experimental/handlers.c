@@ -52,7 +52,7 @@ int handle_kex_request(struct rasta_connection *connection, struct RastaPacket *
                                              &connection->kex_state,
                                              &connection->config->kex, connection->logger);
 
-                redundancy_mux_send(connection->redundancy_channel, &response, connection->role);
+                sr_send_packet(connection, &response);
                 freeRastaByteArray(&response.data);
                 freeRastaByteArray(&response.checksum);
 
@@ -136,7 +136,7 @@ int handle_kex_response(struct rasta_connection *connection, struct RastaPacket 
                 }
                 response = createKexAuthentication(connection->remote_id, connection->my_id, connection->sn_t, receivedPacket->sequence_number, cur_timestamp(), receivedPacket->timestamp, &connection->redundancy_channel->mux->sr_hashing_context, connection->kex_state.user_auth_server, sizeof(connection->kex_state.user_auth_server), connection->logger);
 
-                redundancy_mux_send(connection->redundancy_channel, &response, connection->role);
+                sr_send_packet(connection, &response);
                 freeRastaByteArray(&response.data);
                 freeRastaByteArray(&response.checksum);
 
@@ -266,7 +266,7 @@ void send_KexRequest(struct rasta_connection *connection) {
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA KEX", "Rekeying at %" PRIu64, get_current_time_ms());
     }
 
-    redundancy_mux_send(connection->redundancy_channel, &hb, connection->role);
+    sr_send_packet(connection, &hb);
     freeRastaByteArray(&hb.data);
     freeRastaByteArray(&hb.checksum);
 
