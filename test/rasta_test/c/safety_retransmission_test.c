@@ -307,6 +307,7 @@ void test_sr_handle_conreq_shouldInitializeSequenceNumberFromConfig() {
     fifo_destroy(&connection.fifo_retransmission);
 
     fifo_destroy(&connection.fifo_send);
+    rfree(connection.diagnostic_intervals);
     fifo_destroy(&test_send_fifo);
 
     freeRastaByteArray(connresp_message);

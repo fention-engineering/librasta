@@ -159,6 +159,7 @@ static void free_byte_array_fifo(fifo_t **fifo) {
 }
 
 static void fixture_teardown() {
+    rfree(f.con.diagnostic_intervals);
     free_byte_array_fifo(&f.sent);
     free_byte_array_fifo(&f.con.fifo_retransmission);
     struct rasta_queued_message *queued;
@@ -1269,6 +1270,31 @@ void test_conformance_invalid_payload_structure() {
 
     CU_ASSERT_EQUAL(10, f.con.sn_r);
     CU_ASSERT_EQUAL(0, fifo_get_size(f.con.fifo_receive));
+
+    fixture_teardown();
+}
+
+void test_conformance_channel_quality_monitoring() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.info.sending.diag_window = 2;
+    sr_diagnostic_interval_init(&f.con, &f.info.sending);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    uint32_t now = cur_timestamp();
+    f.con.cts_r = now - 1200;
+
+    // 5.5.6.4: T_rtd (here ~100 ms) and T_alive (here ~1200 ms) are counted in their sub intervals
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 10, 16, 0, now - 100, &f.hashing_context));
+    CU_ASSERT_EQUAL(1, f.con.received_diagnostic_message_count);
+    CU_ASSERT_EQUAL(1, f.con.diagnostic_intervals[0].message_count);
+    CU_ASSERT_EQUAL(0, f.con.diagnostic_intervals[0].t_alive_message_count);
+    CU_ASSERT_EQUAL(1, f.con.diagnostic_intervals[1200 / DIAGNOSTIC_INTERVAL_SIZE].t_alive_message_count);
+
+    // after N_diagWindow messages the counters are reported and reset
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 11, 16, 0, now - 100, &f.hashing_context));
+    CU_ASSERT_EQUAL(0, f.con.received_diagnostic_message_count);
+    CU_ASSERT_EQUAL(0, f.con.diagnostic_intervals[0].message_count);
 
     fixture_teardown();
 }

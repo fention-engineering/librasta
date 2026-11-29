@@ -141,6 +141,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_little_endian_encoding", test_conformance_little_endian_encoding);
     CU_add_test(pSuiteRasta, "test_conformance_length_field_is_checked", test_conformance_length_field_is_checked);
     CU_add_test(pSuiteRasta, "test_conformance_invalid_payload_structure", test_conformance_invalid_payload_structure);
+    CU_add_test(pSuiteRasta, "test_conformance_channel_quality_monitoring", test_conformance_channel_quality_monitoring);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

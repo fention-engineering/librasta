@@ -146,6 +146,12 @@ int sr_message_type_defined(struct RastaPacket *packet);
 
 // Diagnostics
 void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_config_sending *cfg);
+
+/**
+ * reports the counters of an incomplete measurement window of the channel quality monitoring when the
+ * connection is closed (5.5.6.4)
+ */
+void sr_report_diagnostics_on_close(struct rasta_connection *connection);
 void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacket *receivedPacket, rasta_config_sending *cfg);
 /**
  * recalculates the timer T_i = T_max - T_rtd from the reference point CTS_R and (re)starts it (5.5.6.2)

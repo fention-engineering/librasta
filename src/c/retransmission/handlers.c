@@ -60,6 +60,9 @@ void update_confirmed_attrs(struct rasta_connection *connection, struct RastaPac
     // 5.6.2, category [3]: CS_R = CS_PDU, and CTS_R = CTS_PDU only for messages that are relevant for the timing supervision
     connection->cs_r = receivedPacket->confirmed_sequence_number;
     if (is_timing_relevant(receivedPacket)) {
+        // 5.5.2 step 12: diagnostic data of the channel quality monitoring (uses the previous CTS_R for T_alive)
+        sr_diagnostic_update(connection, receivedPacket, &connection->config->sending);
+
         connection->cts_r = receivedPacket->confirmed_timestamp;
         // 5.5.6.2 / 5.5.7: T_i is recalculated and restarted on receipt of a message relevant for the timing supervision
         sr_restart_ti(connection);
@@ -80,6 +83,7 @@ int handle_discreq(struct rasta_connection *connection, struct RastaPacket *rece
     connection->cs_r = receivedPacket->confirmed_sequence_number;
     sr_remove_confirmed_messages(connection);
 
+    sr_report_diagnostics_on_close(connection);
     connection->current_state = RASTA_CONNECTION_CLOSED;
     sr_reset_connection(connection);
 
@@ -393,8 +397,6 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
             // check cts_in_seq
             if (sr_cts_in_seq(connection, &connection->config->sending, receivedPacket)) {
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "CTS in SEQ");
-
-                sr_diagnostic_update(connection, receivedPacket, &connection->config->sending);
 
                 // set values according to 5.6.2 [3]
                 update_connection_attrs(connection, receivedPacket);

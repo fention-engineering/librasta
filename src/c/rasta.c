@@ -213,6 +213,7 @@ void rasta_cleanup(rasta *user_configuration) {
     destroy_send_fifo(&user_configuration->h.rasta_connection->fifo_send);
     destroy_byte_array_fifo(&user_configuration->h.rasta_connection->fifo_receive);
 
+    rfree(user_configuration->h.rasta_connection->diagnostic_intervals);
     rfree(user_configuration->h.rasta_connection);
     rfree(user_configuration);
 }

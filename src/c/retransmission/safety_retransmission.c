@@ -58,30 +58,42 @@ int sr_handle_ti_expired(struct rasta_connection *con) {
 }
 
 void reset_diagnostic(struct rasta_connection *connection) {
+    connection->received_diagnostic_message_count = 0;
     for (unsigned int i = 0; i < connection->diagnostic_intervals_length; i++) {
         connection->diagnostic_intervals[i].message_count = 0;
         connection->diagnostic_intervals[i].t_alive_message_count = 0;
     }
 }
 
-void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacket *receivedPacket, rasta_config_sending *cfg) {
-    unsigned long t_local = cur_timestamp();
-    unsigned long t_rtd = t_local + (1000 / sysconf(_SC_CLK_TCK)) - receivedPacket->confirmed_timestamp;
-    unsigned long t_alive = t_local - connection->cts_r;
+static struct diagnostic_interval *find_diagnostic_interval(struct rasta_connection *connection, uint32_t value) {
     for (unsigned int i = 0; i < connection->diagnostic_intervals_length; i++) {
-        if (connection->diagnostic_intervals[i].interval_start >= t_rtd && connection->diagnostic_intervals[i].interval_end <= t_rtd) {
-            // found the sub interval this message can be assigned to
-            ++connection->diagnostic_intervals[i].message_count;
-
-            // lies t_alive in interval range, too?
-            if (connection->diagnostic_intervals[i].interval_start >= t_alive && connection->diagnostic_intervals[i].interval_end <= t_alive) {
-                ++connection->diagnostic_intervals[i].t_alive_message_count;
-            }
-            break; // we found our interval. Other executions aren't necessary anymore
+        if (connection->diagnostic_intervals[i].interval_start <= value && value < connection->diagnostic_intervals[i].interval_end) {
+            return &connection->diagnostic_intervals[i];
         }
     }
+    return NULL;
+}
+
+void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacket *receivedPacket, rasta_config_sending *cfg) {
+    // 5.5.6.4: every received message relevant for the timing supervision increases the counter of the sub interval
+    // its T_rtd lies in, and a second counter for the sub interval of T_alive = T_local - CTS_R (CTS_R being the
+    // reference point before this message, i.e. how close T_i came to expiring)
+    uint32_t t_local = cur_timestamp();
+    uint32_t t_rtd = (uint32_t)(t_local + RASTA_CLOCK_GRANULARITY_MS - receivedPacket->confirmed_timestamp);
+    uint32_t t_alive = (uint32_t)(t_local - connection->cts_r);
+
+    struct diagnostic_interval *interval = find_diagnostic_interval(connection, t_rtd);
+    if (interval != NULL) {
+        ++interval->message_count;
+    }
+    interval = find_diagnostic_interval(connection, t_alive);
+    if (interval != NULL) {
+        ++interval->t_alive_message_count;
+    }
+
     ++connection->received_diagnostic_message_count;
     if (connection->received_diagnostic_message_count >= cfg->diag_window) {
+        // the measurement window N_diagWindow is complete: notify and reset the counters
         fire_on_diagnostic_notification(sr_create_notification_result(NULL, connection));
         reset_diagnostic(connection);
     }
@@ -106,8 +118,6 @@ void sr_add_app_messages_to_buffer(struct rasta_connection *con, struct RastaPac
 
         // fire onReceive event
         fire_on_receive(sr_create_notification_result(NULL, con));
-
-        sr_diagnostic_update(con, packet, &con->config->sending);
     }
 
     freeRastaMessageData(&received_data);
@@ -326,7 +336,18 @@ void sr_open_server_connection(struct rasta_connection *connection) {
     fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
 }
 
+void sr_report_diagnostics_on_close(struct rasta_connection *connection) {
+    // 5.5.6.4: if the connection is closed before the measurement window is complete, the current counters are
+    // reported as well
+    if (connection->received_diagnostic_message_count > 0) {
+        fire_on_diagnostic_notification(sr_create_notification_result(NULL, connection));
+        reset_diagnostic(connection);
+    }
+}
+
 void sr_close_connection(struct rasta_connection *connection, rasta_disconnect_reason reason, unsigned short details) {
+    sr_report_diagnostics_on_close(connection);
+
     if (connection->current_state == RASTA_CONNECTION_DOWN || connection->current_state == RASTA_CONNECTION_CLOSED) {
         sr_reset_connection(connection);
 
@@ -350,6 +371,7 @@ void sr_close_connection(struct rasta_connection *connection, rasta_disconnect_r
 
 void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_config_sending *cfg) {
     connection->received_diagnostic_message_count = 0;
+    rfree(connection->diagnostic_intervals);
 
     unsigned int diagnostic_interval_length = cfg->t_max / DIAGNOSTIC_INTERVAL_SIZE;
     if (cfg->t_max % DIAGNOSTIC_INTERVAL_SIZE > 0) {
@@ -378,8 +400,8 @@ void sr_init_connection(struct rasta_connection *connection, rasta_role role) {
     // closed, so that they are still available for diagnosis.
     memset(&connection->errors, 0, sizeof(connection->errors));
 
-    // initalize diagnostic interval and store it in connection
-    // sr_diagnostic_interval_init(connection, cfg);
+    // initialize the sub intervals of the channel quality monitoring (5.5.6.4)
+    sr_diagnostic_interval_init(connection, &connection->config->sending);
 
     // reset last rekeying time
 #ifdef ENABLE_OPAQUE
@@ -809,6 +831,7 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
 
 void sr_closed_connection(rasta_connection *connection, unsigned long id) {
     UNUSED(id);
+    sr_report_diagnostics_on_close(connection);
     // logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA Close", "Closing connection to %lu", id);
 
     connection->current_state = RASTA_CONNECTION_CLOSED;
