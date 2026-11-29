@@ -121,7 +121,7 @@ int deferqueue_smallest_seqnr(struct defer_queue *queue) {
     unsigned long smallest = 0xFFFFFFFF;
 
     // naive implementation of search. performance shouldn't be an issue as the amount of messages in the queue is small
-    for (unsigned int i = 0; i < queue->max_count; ++i) {
+    for (unsigned int i = 0; i < queue->count; ++i) {
         if (queue->elements[i].packet.sequence_number < smallest) {
             smallest = queue->elements[i].packet.sequence_number;
             index = i;

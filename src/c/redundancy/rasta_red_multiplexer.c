@@ -245,7 +245,7 @@ void redundancy_mux_send(rasta_redundancy_channel *receiver, struct RastaPacket 
     logger_log(mux->logger, LOG_LEVEL_DEBUG, "RaSTA RedMux send", "sending a data packet to id 0x%lX",
                (long unsigned int)data->receiver_id);
 
-    logger_log(mux->logger, LOG_LEVEL_DEBUG, "RaSTA RedMux send", "current seq_tx=%lu", receiver->seq_tx);
+    logger_log(mux->logger, LOG_LEVEL_DEBUG, "RaSTA RedMux send", "current seq_tx=%lu", (long unsigned int)receiver->seq_tx);
 
     // create packet to send and convert to byte array
     struct RastaRedundancyPacket packet;

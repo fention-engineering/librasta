@@ -2,6 +2,7 @@
 #include <CUnit/Basic.h>
 
 #include "../../../src/c/rasta_connection.h"
+#include "../../../src/c/redundancy/rastaredundancy.h"
 #include "../../../src/c/retransmission/handlers.h"
 #include "../../../src/c/retransmission/safety_retransmission.h"
 #include "../../../src/c/transport/events.h"
@@ -1057,4 +1058,50 @@ void test_conformance_client_version_check() {
     assert_sent_discreq(RASTA_DISC_REASON_INCOMPATIBLEVERSION);
     CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
     fixture_teardown();
+}
+
+static void red_fixture_setup() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.channel.logger = &f.logger;
+    f.channel.configuration_parameters = f.info.redundancy;
+    f.channel.defer_q = deferqueue_init(f.info.redundancy.n_deferqueue_size);
+    f.channel.diagnostics_packet_buffer = deferqueue_init(10 * f.info.redundancy.n_deferqueue_size);
+}
+
+static void red_fixture_teardown() {
+    for (unsigned i = 0; i < f.channel.defer_q.count; i++) {
+        freeRastaByteArray(&f.channel.defer_q.elements[i].packet.data.data);
+        freeRastaByteArray(&f.channel.defer_q.elements[i].packet.data.checksum);
+    }
+    deferqueue_destroy(&f.channel.defer_q);
+    deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
+    fixture_teardown();
+}
+
+// A redundancy layer PDU carrying a heartbeat
+static struct RastaRedundancyPacket red_packet(uint32_t sequence_number) {
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 0, 0, 0, 0, &f.hashing_context);
+    struct RastaRedundancyPacket packet;
+    createRedundancyPacket(sequence_number, &hb, f.info.redundancy.crc_type, &packet);
+    return packet;
+}
+
+void test_conformance_redundancy_sequence_overflow() {
+    red_fixture_setup();
+    f.channel.seq_rx = 0xFFFFFFFF;
+    f.channel.seq_tx = 5;
+
+    // 6.3.4: SeqPDU = 0 directly follows SeqRX = 0xFFFFFFFF, so it is stored in the defer queue
+    CU_ASSERT_EQUAL(0, red_f_receiveData(&f.channel, red_packet(0), 0));
+    CU_ASSERT_TRUE(deferqueue_contains(&f.channel.defer_q, 0));
+
+    // SeqPDU = 0xFFFFFFFE lies before SeqRX and is discarded
+    CU_ASSERT_EQUAL(0, red_f_receiveData(&f.channel, red_packet(0xFFFFFFFE), 0));
+    CU_ASSERT_FALSE(deferqueue_contains(&f.channel.defer_q, 0xFFFFFFFE));
+
+    // the expected SeqPDU = 0xFFFFFFFF is accepted
+    CU_ASSERT_EQUAL(1, red_f_receiveData(&f.channel, red_packet(0xFFFFFFFF), 0));
+    CU_ASSERT_TRUE(deferqueue_contains(&f.channel.defer_q, 0xFFFFFFFF));
+
+    red_fixture_teardown();
 }

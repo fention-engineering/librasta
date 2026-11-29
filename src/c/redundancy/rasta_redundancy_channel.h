@@ -29,12 +29,12 @@ typedef struct rasta_redundancy_channel {
     /**
      * next sequence number to send
      */
-    unsigned long seq_tx;
+    uint32_t seq_tx;
 
     /**
      * next expected sequence number to be received
      */
-    unsigned long seq_rx;
+    uint32_t seq_rx;
 
     /**
      * the defer queue

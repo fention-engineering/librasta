@@ -31,7 +31,7 @@ int red_f_deliverDeferQueue(rasta_connection *con, rasta_redundancy_channel *cha
     // check if message with seq_pdu == seq_rx in defer queue
     while (deferqueue_contains(&channel->defer_q, channel->seq_rx)) {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red deliver deferq", "deferq contains seq_pdu=%lu",
-                   channel->seq_rx);
+                   (long unsigned int)channel->seq_rx);
 
         struct RastaByteArray innerPackerBytes;
         // convert inner data (RaSTA SR layer PDU) to byte array
@@ -51,7 +51,7 @@ int red_f_deliverDeferQueue(rasta_connection *con, rasta_redundancy_channel *cha
         channel->seq_rx++;
     }
     logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red deliver deferq", "deferq doesn't contain seq_pdu=%lu",
-               channel->seq_rx);
+               (long unsigned int)channel->seq_rx);
     return result;
 }
 
@@ -83,8 +83,12 @@ int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyP
         return 0;
     }
 
-    // check seq_pdu
-    if (packet.sequence_number < channel->seq_rx) {
+    // check seq_pdu. Sequence numbers overflow (6.3.4, 6.6.4.4.3), so the distance to SeqRX is evaluated modulo 2^32:
+    // a negative distance means SeqPDU < SeqRX.
+    uint32_t distance = (uint32_t)(packet.sequence_number - channel->seq_rx);
+    uint32_t max_distance = channel->configuration_parameters.n_deferqueue_size * 10;
+
+    if ((int32_t)distance < 0) {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: seq_pdu < seq_rx", channel_id);
         // message has been received by other transport channel
 
@@ -109,11 +113,11 @@ int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyP
         }
 
         // discard message
-    } else if (packet.sequence_number == channel->seq_rx) {
+    } else if (distance == 0) {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: correct seq. nr. delivering to next layer",
                    channel_id);
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: seq_pdu=%lu, seq_rx=%lu",
-                   channel_id, (long unsigned int)packet.sequence_number, channel->seq_rx - 1);
+                   channel_id, (long unsigned int)packet.sequence_number, (long unsigned int)channel->seq_rx);
 
         { // Diagnostics
             // received packet as first transport channel -> add with ts to diagnostics buffer
@@ -133,7 +137,7 @@ int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyP
         }
 
         return 1;
-    } else if (channel->seq_rx < packet.sequence_number && packet.sequence_number <= (channel->seq_rx + channel->configuration_parameters.n_deferqueue_size * 10)) {
+    } else if (distance <= max_distance) {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: seq_rx < seq_pdu && seq_pdu <= (seq_rx + 10 * MAX_DEFERQUEUE_SIZE)", channel_id);
 
         // check if message is in defer queue
@@ -161,7 +165,7 @@ int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyP
                 }
             }
         }
-    } else if (packet.sequence_number > (channel->seq_rx + channel->configuration_parameters.n_deferqueue_size * 10)) {
+    } else {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: seq_pdu > seq_rx + 10 * MAX_DEFERQUEUE_SIZE", channel_id);
 
         // discard message
@@ -173,11 +177,21 @@ int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyP
 }
 
 void red_f_deferTmo(rasta_connection *h, rasta_redundancy_channel *channel) {
-    // find smallest seq_pdu in defer queue
-    int smallest_index = deferqueue_smallest_seqnr(&channel->defer_q);
+    // find smallest seq_pdu in defer queue. All entries lie ahead of SeqRX, so the smallest sequence number
+    // is the one with the smallest distance to SeqRX (modulo 2^32, 6.6.4.4.5).
+    if (channel->defer_q.count == 0) {
+        return;
+    }
+    uint32_t smallest_distance = UINT32_MAX;
+    for (unsigned int i = 0; i < channel->defer_q.count; i++) {
+        uint32_t distance = (uint32_t)(channel->defer_q.elements[i].packet.sequence_number - channel->seq_rx);
+        if (distance < smallest_distance) {
+            smallest_distance = distance;
+        }
+    }
 
     // set seq_rx to it
-    channel->seq_rx = channel->defer_q.elements[smallest_index].packet.sequence_number;
+    channel->seq_rx = channel->seq_rx + smallest_distance;
 
     logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red f_deferTmo", "calling f_deliverDeferQueue");
     red_f_deliverDeferQueue(h, channel);
