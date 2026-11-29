@@ -1362,3 +1362,66 @@ void test_conformance_redundancy_diagnostics() {
     f.channel.transport_channel_count = 1;
     fixture_teardown();
 }
+
+static struct {
+    int state_changes;
+    rasta_connection_state last_state;
+    int remote_receive_buffer_size;
+    unsigned int buffer_used;
+    int receives;
+    int disconnection_requests;
+    unsigned short reason;
+    unsigned short detail;
+} notified;
+
+static void capture_state_change(struct rasta_notification_result *result) {
+    notified.state_changes++;
+    notified.last_state = result->state;
+    notified.remote_receive_buffer_size = result->remote_receive_buffer_size;
+    notified.buffer_used = result->buffer_used;
+}
+
+static void capture_receive(struct rasta_notification_result *result) {
+    (void)result;
+    notified.receives++;
+}
+
+static void capture_disconnection_request(struct rasta_notification_result *result, unsigned short reason, unsigned short detail) {
+    (void)result;
+    notified.disconnection_requests++;
+    notified.reason = reason;
+    notified.detail = detail;
+}
+
+void test_conformance_notifications() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    memset(&notified, 0, sizeof(notified));
+    f.con.receive_handle.handle = &f.handle;
+    f.handle.notifications.on_connection_state_change = capture_state_change;
+    f.handle.notifications.on_receive = capture_receive;
+    f.handle.notifications.on_disconnection_request_received = capture_disconnection_request;
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = cur_timestamp();
+    push_data_to_retransmission_queue(17);
+
+    // 5.2.2 receiveNotification
+    feed(create_data(10, 16, 0, f.con.cts_r, 1));
+    CU_ASSERT_EQUAL(1, notified.receives);
+
+    // 5.2.2 connectionStateNotification: state, buffer utilization and receive buffer size of the partner
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 13, 16, 0, f.con.cts_r, &f.hashing_context));
+    CU_ASSERT_EQUAL(1, notified.state_changes);
+    CU_ASSERT_EQUAL(RASTA_STATE_RETRANSMISSION_REQUESTED, notified.last_state);
+    CU_ASSERT_EQUAL(f.info.sending.send_max, notified.remote_receive_buffer_size);
+    CU_ASSERT_EQUAL(1, notified.buffer_used);
+
+    // disconnection request with reason and detailed reason
+    feed(createDisconnectionRequest(LOCAL_ID, REMOTE_ID, 11, 16, 0, 0, (struct RastaDisconnectionData){.details = 42, .reason = 0}, &f.hashing_context));
+    CU_ASSERT_EQUAL(1, notified.disconnection_requests);
+    CU_ASSERT_EQUAL(42, notified.detail);
+    CU_ASSERT_EQUAL(RASTA_STATE_CLOSED, notified.last_state);
+
+    fixture_teardown();
+}

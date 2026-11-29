@@ -183,6 +183,12 @@ int rasta_send(rasta *user_configuration, rasta_connection *connection, void *bu
     return return_val;
 }
 
+void rasta_set_notifications(rasta *r, const struct rasta_notification_ptr *notifications) {
+    r->h.notifications = *notifications;
+    // the diagnostic notifications of the redundancy layer are passed on to the application (5.2.2 4c)
+    r->h.mux.notifications.on_diagnostics_available = notifications->on_redundancy_diagnostic_notification;
+}
+
 void rasta_disconnect(rasta_connection *connection) {
     sr_disconnect(connection);
 }

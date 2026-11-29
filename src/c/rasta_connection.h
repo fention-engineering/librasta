@@ -88,34 +88,6 @@ struct rasta_error_counters {
 };
 
 /**
- * Representation of a sub interval defined in 5.5.6.4 and used to diagnose healthiness of a connection
- */
-struct diagnostic_interval {
-    /**
-     * represents the start point of this interval.
-     * an interval lies between 0 to T_MAX
-     */
-    unsigned int interval_start;
-    /**
-     * represents the end point for this interval
-     * an interval lies between 0 to T_MAX
-     */
-    unsigned int interval_end;
-
-    /**
-     * counts successful reached messages that lies between current interval_start and interval_end
-     */
-    unsigned int message_count;
-    /**
-     * counts every message assigned to this interval that's T_ALIVE value lies between this interval, too
-     */
-    unsigned int t_alive_message_count;
-};
-
-/**
- * The data that is passed to most timed events.
- */
-/**
  * an application message waiting in the send queue
  */
 struct rasta_queued_message {
@@ -131,6 +103,9 @@ struct rasta_queued_message {
     uint32_t confirmed_timestamp;
 };
 
+/**
+ * The data that is passed to most timed events.
+ */
 struct timed_event_data {
     void *handle;
     struct rasta_connection *connection;
@@ -275,7 +250,7 @@ typedef struct rasta_connection {
      * diagnostic intervals defined at 5.5.6.4 to diagnose healthiness of this connection
      * number of fields defined by DIAGNOSTIC_INTERVAL_SIZE
      */
-    struct diagnostic_interval *diagnostic_intervals;
+    struct rasta_diagnostic_interval *diagnostic_intervals;
 
     /**
      * the pdu fifo for retransmission purposes
@@ -331,6 +306,13 @@ struct rasta_notification_result sr_create_notification_result(struct rasta_hand
  * @param result
  */
 void fire_on_connection_state_change(struct rasta_notification_result result);
+
+/**
+ * changes the state of the connection and notifies the application about the change (5.2.2, 5.6.3)
+ * @param connection the connection
+ * @param state the new state
+ */
+void sr_change_state(struct rasta_connection *connection, rasta_sr_state state);
 
 /**
  * fires the onReceive event set in the rasta handle

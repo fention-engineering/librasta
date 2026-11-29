@@ -84,14 +84,12 @@ int handle_discreq(struct rasta_connection *connection, struct RastaPacket *rece
     sr_remove_confirmed_messages(connection);
 
     sr_report_diagnostics_on_close(connection);
-    connection->current_state = RASTA_CONNECTION_CLOSED;
+    sr_change_state(connection, RASTA_CONNECTION_CLOSED);
     sr_reset_connection(connection);
 
     // remove redundancy channel
     redundancy_channel_close(connection, connection->redundancy_channel);
 
-    // fire connection state changed event
-    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
     // fire disconnection request received event
     struct RastaDisconnectionData data = extractRastaDisconnectionData(receivedPacket);
     fire_on_discrequest_state_change(sr_create_notification_result(NULL, connection), data);
@@ -159,9 +157,8 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
                 // cs_r updated, remove confirmed messages
                 sr_remove_confirmed_messages(connection);
 
-                connection->current_state = RASTA_CONNECTION_UP;
+                sr_change_state(connection, RASTA_CONNECTION_UP);
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Data", "State changed from RetrRun to Up");
-                fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
             } else {
                 logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "retransmission failed, disconnect and close");
                 // retransmission failed, disconnect and close
@@ -179,9 +176,8 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
             sendRetransmissionRequest(connection);
 
             // change state to RetrReq
-            connection->current_state = RASTA_CONNECTION_RETRREQ;
+            sr_change_state(connection, RASTA_CONNECTION_RETRREQ);
 
-            fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
         } else if (connection->current_state == RASTA_CONNECTION_RETRREQ) {
             logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "package is ignored - waiting for RETRResponse");
         }
@@ -244,8 +240,7 @@ int handle_retrreq(struct rasta_connection *connection, struct RastaPacket *rece
         // the received RetrReq itself revealed missing messages
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq not in sequence, send RetrReq");
         sendRetransmissionRequest(connection);
-        connection->current_state = RASTA_CONNECTION_RETRREQ;
-        fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
+        sr_change_state(connection, RASTA_CONNECTION_RETRREQ);
     }
 
     return 0;
@@ -263,7 +258,7 @@ int handle_retrresp(struct rasta_connection *connection, struct RastaPacket *rec
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrResp: CTS in Seq");
 
         // change to retransmission state
-        connection->current_state = RASTA_CONNECTION_RETRRUN;
+        sr_change_state(connection, RASTA_CONNECTION_RETRRUN);
 
         // set values according to 5.6.2 [3]
         update_connection_attrs(connection, receivedPacket);
@@ -323,8 +318,7 @@ int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *rec
             // send RetrReq
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "Process RetrData", "changing to state RetrReq");
             sendRetransmissionRequest(connection);
-            connection->current_state = RASTA_CONNECTION_RETRREQ;
-            fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
+            sr_change_state(connection, RASTA_CONNECTION_RETRREQ);
         }
     }
 
@@ -360,16 +354,14 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
 
             if (connection->config->kex.mode == KEY_EXCHANGE_MODE_NONE) {
                 // sequence number correct, ready to receive data
-                connection->current_state = RASTA_CONNECTION_UP;
+                sr_change_state(connection, RASTA_CONNECTION_UP);
             } else {
                 // need to negotiate session key first
-                connection->current_state = RASTA_CONNECTION_KEX_REQ;
+                sr_change_state(connection, RASTA_CONNECTION_KEX_REQ);
             }
 
             connection->hb_locked = 0;
 
-            // fire connection state changed event
-            fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
             // fire handshake complete event
             fire_on_handshake_complete(sr_create_notification_result(NULL, connection));
 
@@ -406,9 +398,8 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
                 sr_remove_confirmed_messages(connection);
 
                 if (connection->current_state == RASTA_CONNECTION_RETRRUN) {
-                    connection->current_state = RASTA_CONNECTION_UP;
+                    sr_change_state(connection, RASTA_CONNECTION_UP);
                     logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "State changed from RetrRun to Up");
-                    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
                 }
             } else {
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "CTS not in SEQ - send DisconnectionRequest");
@@ -423,10 +414,7 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
             // 5.6.2: [4] discard message, send RetrReq -> RetrReq
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "Send retransmission request");
             sendRetransmissionRequest(connection);
-            connection->current_state = RASTA_CONNECTION_RETRREQ;
-
-            // fire connection state changed event
-            fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
+            sr_change_state(connection, RASTA_CONNECTION_RETRREQ);
         }
     }
     return 0;
@@ -450,7 +438,7 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Using %lu as initial sequence number",
                    (long unsigned int)connection->sn_t);
 
-        connection->current_state = RASTA_CONNECTION_DOWN;
+        sr_change_state(connection, RASTA_CONNECTION_DOWN);
 
         // received packet is a ConReq -> check version
         struct RastaConnectionData connectionData = extractRastaConnectionData(receivedPacket);
@@ -489,9 +477,7 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
 
             connection->sn_t = connection->sn_t + 1;
 
-            connection->current_state = RASTA_CONNECTION_START;
-
-            fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
+            sr_change_state(connection, RASTA_CONNECTION_START);
 
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Send Connection Response - waiting for Heartbeat");
 
@@ -546,7 +532,7 @@ void handle_conresp(struct rasta_connection *connection, struct RastaPacket *rec
                 update_confirmed_attrs(connection, receivedPacket);
 
                 // update state, ready to send data
-                connection->current_state = RASTA_CONNECTION_UP;
+                sr_change_state(connection, RASTA_CONNECTION_UP);
 
                 // send hb
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Sending heartbeat..");
@@ -558,8 +544,6 @@ void handle_conresp(struct rasta_connection *connection, struct RastaPacket *rec
                 }
 #endif
 
-                // fire connection state changed event
-                fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
                 // fire handshake complete event
                 fire_on_handshake_complete(sr_create_notification_result(NULL, connection));
 

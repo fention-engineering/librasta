@@ -54,3 +54,4 @@ void test_conformance_length_field_is_checked();
 void test_conformance_invalid_payload_structure();
 void test_conformance_channel_quality_monitoring();
 void test_conformance_redundancy_diagnostics();
+void test_conformance_notifications();

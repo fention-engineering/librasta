@@ -65,7 +65,7 @@ void reset_diagnostic(struct rasta_connection *connection) {
     }
 }
 
-static struct diagnostic_interval *find_diagnostic_interval(struct rasta_connection *connection, uint32_t value) {
+static struct rasta_diagnostic_interval *find_diagnostic_interval(struct rasta_connection *connection, uint32_t value) {
     for (unsigned int i = 0; i < connection->diagnostic_intervals_length; i++) {
         if (connection->diagnostic_intervals[i].interval_start <= value && value < connection->diagnostic_intervals[i].interval_end) {
             return &connection->diagnostic_intervals[i];
@@ -82,7 +82,7 @@ void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacke
     uint32_t t_rtd = (uint32_t)(t_local + RASTA_CLOCK_GRANULARITY_MS - receivedPacket->confirmed_timestamp);
     uint32_t t_alive = (uint32_t)(t_local - connection->cts_r);
 
-    struct diagnostic_interval *interval = find_diagnostic_interval(connection, t_rtd);
+    struct rasta_diagnostic_interval *interval = find_diagnostic_interval(connection, t_rtd);
     if (interval != NULL) {
         ++interval->message_count;
     }
@@ -308,8 +308,17 @@ int sr_message_authentic(struct rasta_connection *con, struct RastaPacket *packe
     return (packet->sender_id == con->remote_id && packet->receiver_id == con->my_id);
 }
 
+void sr_change_state(struct rasta_connection *connection, rasta_sr_state state) {
+    if (connection->current_state == state) {
+        return;
+    }
+    connection->current_state = state;
+    // 5.2.2: as soon as the state of the connection changes, the application is notified
+    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
+}
+
 void sr_reset_connection(struct rasta_connection *connection) {
-    connection->current_state = RASTA_CONNECTION_CLOSED;
+    sr_change_state(connection, RASTA_CONNECTION_CLOSED);
     connection->connected_recv_buffer_size = -1;
     connection->hb_locked = 1;
     connection->retransmission_data_lost = false;
@@ -326,14 +335,12 @@ void sr_open_server_connection(struct rasta_connection *connection) {
     // 5.6.3: the redundancy channel is opened when leaving state Closed
     redundancy_channel_init(connection->redundancy_channel);
 
-    connection->current_state = RASTA_CONNECTION_DOWN;
+    sr_change_state(connection, RASTA_CONNECTION_DOWN);
     connection->tdown_expired = false;
 
     // 5.5.12: on entering state Down, T_down is started with 10 * T_max
     connection->tdown_event.interval = 10ull * connection->config->sending.t_max * NS_PER_MS;
     enable_timed_event(&connection->tdown_event);
-
-    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
 }
 
 void sr_report_diagnostics_on_close(struct rasta_connection *connection) {
@@ -353,19 +360,14 @@ void sr_close_connection(struct rasta_connection *connection, rasta_disconnect_r
 
         redundancy_channel_close(connection, connection->redundancy_channel);
 
-        // fire connection state changed event
-        fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
     } else {
         // need to send DiscReq
         sr_reset_connection(connection);
         sendDisconnectionRequest(connection, reason, details);
 
-        connection->current_state = RASTA_CONNECTION_CLOSED;
+        sr_change_state(connection, RASTA_CONNECTION_CLOSED);
 
         redundancy_channel_close(connection, connection->redundancy_channel);
-
-        // fire connection state changed event
-        fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
     }
 }
 
@@ -377,10 +379,10 @@ void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_conf
     if (cfg->t_max % DIAGNOSTIC_INTERVAL_SIZE > 0) {
         ++diagnostic_interval_length;
     }
-    connection->diagnostic_intervals = rmalloc(diagnostic_interval_length * sizeof(struct diagnostic_interval));
+    connection->diagnostic_intervals = rmalloc(diagnostic_interval_length * sizeof(struct rasta_diagnostic_interval));
     connection->diagnostic_intervals_length = diagnostic_interval_length;
     for (unsigned int i = 0; i < diagnostic_interval_length; i++) {
-        struct diagnostic_interval sub_interval;
+        struct rasta_diagnostic_interval sub_interval;
 
         sub_interval.interval_start = DIAGNOSTIC_INTERVAL_SIZE * i;
         // last interval_end could be greater than T_MAX but we don't care. Every connection will be closed when you exceed T_MAX
@@ -610,13 +612,10 @@ struct rasta_connection *sr_connect(struct rasta_handle *h) {
     connection->sn_t++;
 
     // update state
-    connection->current_state = RASTA_CONNECTION_START;
+    sr_change_state(connection, RASTA_CONNECTION_START);
 
     freeRastaByteArray(&conreq.data);
     freeRastaByteArray(&conreq.checksum);
-
-    // fire connection state changed event
-    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
 
     // 5.5.6.2 / Table 14: on sending the ConnReq, T_i is started with T_max (CTS_R = T_local). If it expires in
     // state Start, the connection is closed with DiscReq(4) (Table 18).
@@ -834,7 +833,7 @@ void sr_closed_connection(rasta_connection *connection, unsigned long id) {
     sr_report_diagnostics_on_close(connection);
     // logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA Close", "Closing connection to %lu", id);
 
-    connection->current_state = RASTA_CONNECTION_CLOSED;
+    sr_change_state(connection, RASTA_CONNECTION_CLOSED);
     sr_reset_connection(connection);
 
     // remove redundancy channel
@@ -842,5 +841,4 @@ void sr_closed_connection(rasta_connection *connection, unsigned long id) {
 
     // fire connection state changed event
     // TODO: Provide handle to receiver
-    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
 }

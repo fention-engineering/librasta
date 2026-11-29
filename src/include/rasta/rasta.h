@@ -91,6 +91,15 @@ int rasta_send(rasta *r, rasta_connection *connection, void *buf, size_t len);
 void rasta_disconnect(rasta_connection *connection);
 
 /**
+ * Registers the notifications of the application interface (5.2.2 and 6.2.2): receiveNotification,
+ * connectionStateNotification, diagnosticNotification (including the diagnostic notifications of the redundancy
+ * layer) and the notification about a received disconnection request. Entries that are NULL are not called.
+ * @param r the RaSTA lib configuration
+ * @param notifications the notifications to register, they are copied
+ */
+void rasta_set_notifications(rasta *r, const struct rasta_notification_ptr *notifications);
+
+/**
  * Cleanup a connection after a disconnect and free assigned ressources.
  * Always use this when a programm terminates, otherwise it may not start again.
  * @param rasta the RaSTA lib configuration

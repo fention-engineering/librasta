@@ -69,7 +69,7 @@ int handle_kex_request(struct rasta_connection *connection, struct RastaPacket *
                 sr_remove_confirmed_messages(connection);
 
                 // wait for client to send auth packet, indicating that on the client's side, the exchange worked
-                connection->current_state = RASTA_CONNECTION_KEX_AUTH;
+                sr_change_state(connection, RASTA_CONNECTION_KEX_AUTH);
 
                 logger_hexdump(connection->logger, LOG_LEVEL_INFO, connection->kex_state.session_key, sizeof(connection->kex_state.session_key), "Setting hash key to:");
 
@@ -153,7 +153,7 @@ int handle_kex_response(struct rasta_connection *connection, struct RastaPacket 
                 sr_remove_confirmed_messages(connection);
 
                 // kex is done from our PoV, can expect data from now
-                connection->current_state = RASTA_CONNECTION_UP;
+                sr_change_state(connection, RASTA_CONNECTION_UP);
 
                 logger_hexdump(connection->logger, LOG_LEVEL_INFO, connection->kex_state.session_key, sizeof(connection->kex_state.session_key), "Setting hash key to:");
 
@@ -228,7 +228,7 @@ int handle_kex_auth(struct rasta_connection *connection, struct RastaPacket *rec
                 sr_remove_confirmed_messages(connection);
 
                 // kex is done from our PoV, can expect data from now
-                connection->current_state = RASTA_CONNECTION_UP;
+                sr_change_state(connection, RASTA_CONNECTION_UP);
 #else
                 logger_log(connection->logger, LOG_LEVEL_ERROR, "RaSTA HANDLE: KEX Auth", "Not implemented!");
                 abort();
@@ -273,7 +273,7 @@ void send_KexRequest(struct rasta_connection *connection) {
     connection->sn_t = connection->sn_t + 1;
 
     connection->kex_state.last_key_exchanged_millis = get_current_time_ms();
-    connection->current_state = RASTA_CONNECTION_KEX_RESP;
+    sr_change_state(connection, RASTA_CONNECTION_KEX_RESP);
 #else
     // should never be called
     (void)connection;

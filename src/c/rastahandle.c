@@ -1,171 +1,115 @@
 #include "rastahandle.h"
 
 #include <stdlib.h>
+#include <string.h>
 
+#include "rasta_connection.h"
 #include "util/rmemory.h"
 
-struct rasta_notification_result sr_create_notification_result(struct rasta_handle *handle, struct rasta_connection *connection) {
-    struct rasta_notification_result r = {NULL};
-    UNUSED(handle);
-    UNUSED(connection);
+static rasta_connection_state public_state(rasta_sr_state state) {
+    switch (state) {
+    case RASTA_CONNECTION_CLOSED:
+        return RASTA_STATE_CLOSED;
+    case RASTA_CONNECTION_DOWN:
+        return RASTA_STATE_DOWN;
+    case RASTA_CONNECTION_UP:
+        return RASTA_STATE_UP;
+    case RASTA_CONNECTION_RETRREQ:
+        return RASTA_STATE_RETRANSMISSION_REQUESTED;
+    case RASTA_CONNECTION_RETRRUN:
+        return RASTA_STATE_RETRANSMISSION_RUNNING;
+    default:
+        // START and the (non standard) key exchange states: the connection is being set up
+        return RASTA_STATE_START;
+    }
+}
 
+static unsigned int fifo_free(fifo_t *fifo) {
+    return fifo == NULL ? 0 : fifo->max_size - fifo->size;
+}
+
+static unsigned int fifo_used(fifo_t *fifo) {
+    return fifo == NULL ? 0 : fifo->size;
+}
+
+struct rasta_notification_result sr_create_notification_result(struct rasta_handle *handle, struct rasta_connection *connection) {
+    UNUSED(handle);
+    struct rasta_notification_result r;
+    memset(&r, 0, sizeof(r));
+    if (connection == NULL) {
+        return r;
+    }
+
+    r.connection = connection;
+    r.sender_id = connection->my_id;
+    r.receiver_id = connection->remote_id;
+    r.network_id = connection->network_id;
+
+    // 5.2.1 ConnectionStateRequest / 5.2.2 connectionStateNotification: state, buffer utilization (messages not
+    // yet sent and not yet confirmed, and the remaining capacity) and the receive buffer size of the partner
+    r.state = public_state(connection->current_state);
+    r.buffer_used = fifo_used(connection->fifo_send) + fifo_used(connection->fifo_retransmission);
+    r.buffer_free = fifo_free(connection->fifo_send) + fifo_free(connection->fifo_retransmission);
+    r.remote_receive_buffer_size = connection->connected_recv_buffer_size;
+
+    // 5.2.2 diagnosticNotification: error counters (5.5.5) and distribution of T_rtd and T_alive (5.5.6.4)
+    r.errors.safety = connection->errors.safety;
+    r.errors.address = connection->errors.address;
+    r.errors.type = connection->errors.type;
+    r.errors.sn = connection->errors.sn;
+    r.errors.cs = connection->errors.cs;
+    r.diagnostic_interval_count = connection->diagnostic_intervals_length;
+    r.diagnostic_intervals = connection->diagnostic_intervals;
     return r;
 }
 
-/**
- * the is the function that handles the call of the onConnectionStateChange notification pointer.
- * this runs on a separate thread
- * @param connection the connection that will be used
- * @return unused
- */
-void on_constatechange_call(struct rasta_notification_result *result) {
-    UNUSED(result);
-    // (*result->handle->notifications.on_connection_state_change)(result);
+static struct rasta_handle *handle_of(struct rasta_notification_result *result) {
+    if (result->connection == NULL) {
+        return NULL;
+    }
+    return result->connection->receive_handle.handle;
 }
 
-/**
- * fires the onConnectionStateChange event.
- * This implementation will take care if the function pointer is NULL and start a thread to call the notification
- * @param connection the connection that is used
- */
 void fire_on_connection_state_change(struct rasta_notification_result result) {
-    UNUSED(result);
-    // if (result.handle->notifications.on_connection_state_change == NULL) {
-    //     // notification not set, do nothing
-    //     return;
-    // }
-
-    // on_constatechange_call(&result);
+    struct rasta_handle *h = handle_of(&result);
+    if (h != NULL && h->notifications.on_connection_state_change != NULL) {
+        h->notifications.on_connection_state_change(&result);
+    }
 }
 
-void on_receive_call(struct rasta_notification_result *result) {
-    UNUSED(result);
-    // (*result->handle->notifications.on_receive)(result);
-}
-
-/**
- * fires the onConnectionStateChange event.
- * This implementation will take care if the function pointer is NULL and start a thread to call the notification
- * @param connection the connection that is used
- */
 void fire_on_receive(struct rasta_notification_result result) {
-    UNUSED(result);
-    // if (result.handle->notifications.on_receive == NULL) {
-    //     // notification not set, do nothing
-    //     return;
-    // }
-
-    // // create container
-    // struct rasta_notification_result *container = rmalloc(sizeof(struct rasta_notification_result));
-    // *container = result;
-
-    // on_receive_call(&result);
+    struct rasta_handle *h = handle_of(&result);
+    if (h != NULL && h->notifications.on_receive != NULL) {
+        h->notifications.on_receive(&result);
+    }
 }
 
-void on_discrequest_change_call(struct rasta_disconnect_notification_result *container) {
-    UNUSED(container);
-    // struct rasta_disconnect_notification_result *result = (struct rasta_disconnect_notification_result *)container;
-
-    // (*result->result.handle->notifications.on_disconnection_request_received)(&result->result, result->reason, result->detail);
-
-    // // free container
-    // rfree(container);
-}
-
-/**
- * fires the onConnectionStateChange event.
- * This implementation will take care if the function pointer is NULL and start a thread to call the notification
- * @param connection the connection that is used
- */
 void fire_on_discrequest_state_change(struct rasta_notification_result result, struct RastaDisconnectionData data) {
-    UNUSED(result);
-    UNUSED(data);
-
-    // if (result.handle->notifications.on_disconnection_request_received == NULL) {
-    //     // notification not set, do nothing
-    //     return;
-    // }
-
-    // // create container
-
-    // struct rasta_disconnect_notification_result *container = rmalloc(sizeof(struct rasta_disconnect_notification_result));
-    // container->result = result;
-    // container->reason = data.reason;
-    // container->detail = data.details;
-
-    // on_discrequest_change_call(container);
+    struct rasta_handle *h = handle_of(&result);
+    if (h != NULL && h->notifications.on_disconnection_request_received != NULL) {
+        h->notifications.on_disconnection_request_received(&result, data.reason, data.details);
+    }
 }
 
-/**
- * the is the function that handles the call of the onDiagnosticNotification notification pointer.
- * this runs on a separate thread
- * @param connection the connection that will be used
- * @return unused
- */
-void on_diagnostic_call(void *container) {
-    UNUSED(container);
-    // struct rasta_notification_result *result = (struct rasta_notification_result *)container;
-
-    // (*result->handle->notifications.on_diagnostic_notification)(result);
-
-    // // free container
-    // rfree(container);
-}
-
-/**
- * fires the onDiagnosticNotification event.
- * This implementation will take care if the function pointer is NULL and start a thread to call the notification
- * @param connection the connection that is used
- */
 void fire_on_diagnostic_notification(struct rasta_notification_result result) {
-    UNUSED(result);
-
-    // if (result.handle->notifications.on_diagnostic_notification == NULL) {
-    //     // notification not set, do nothing
-    //     return;
-    // }
-
-    // if (result.connection.received_diagnostic_message_count <= 0) {
-    //     // no diagnostic notification to send
-    //     return;
-    // }
-
-    // // create container
-    // on_diagnostic_call(&result);
-}
-
-void on_handshake_complete_call(struct rasta_notification_result *result) {
-    UNUSED(result);
-    // (*result->handle->notifications.on_handshake_complete)(result);
+    struct rasta_handle *h = handle_of(&result);
+    if (h != NULL && h->notifications.on_diagnostic_notification != NULL) {
+        h->notifications.on_diagnostic_notification(&result);
+    }
 }
 
 void fire_on_handshake_complete(struct rasta_notification_result result) {
-    UNUSED(result);
-
-    // if (result.handle->notifications.on_handshake_complete == NULL) {
-    //     // notification not set, do nothing
-    //     return;
-    // }
-
-    // on_handshake_complete_call(&result);
-}
-
-void on_heartbeat_timeout_call(struct rasta_notification_result *container) {
-    UNUSED(container);
-    // struct rasta_notification_result *result = (struct rasta_notification_result *)container;
-
-    // (*result->handle->notifications.on_heartbeat_timeout)(result);
+    struct rasta_handle *h = handle_of(&result);
+    if (h != NULL && h->notifications.on_handshake_complete != NULL) {
+        h->notifications.on_handshake_complete(&result);
+    }
 }
 
 void fire_on_heartbeat_timeout(struct rasta_notification_result result) {
-    UNUSED(result);
-
-    // if (result.handle->notifications.on_heartbeat_timeout == NULL) {
-    //     // notification not set, do nothing
-    //     return;
-    // }
-
-    // on_heartbeat_timeout_call(&result);
+    struct rasta_handle *h = handle_of(&result);
+    if (h != NULL && h->notifications.on_heartbeat_timeout != NULL) {
+        h->notifications.on_heartbeat_timeout(&result);
+    }
 }
 
 void rasta_handle_init(struct rasta_handle *h, rasta_config_info *config, struct logger_t *logger) {

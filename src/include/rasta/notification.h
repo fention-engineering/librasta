@@ -6,16 +6,101 @@ extern "C" { // only need to export C interface if
 #endif
 
 #include <stddef.h>
+#include <stdint.h>
+
+struct rasta_connection;
 
 /**
- * struct that is returned in all notifications
+ * states of a connection of the safety and retransmission layer (5.6.1)
+ */
+typedef enum {
+    RASTA_STATE_CLOSED,
+    RASTA_STATE_DOWN,
+    RASTA_STATE_START,
+    RASTA_STATE_UP,
+    RASTA_STATE_RETRANSMISSION_REQUESTED,
+    RASTA_STATE_RETRANSMISSION_RUNNING
+} rasta_connection_state;
+
+/**
+ * values of the error counters (5.5.5)
+ */
+struct rasta_error_counter_values {
+    unsigned int safety;
+    unsigned int address;
+    unsigned int type;
+    unsigned int sn;
+    unsigned int cs;
+};
+
+/**
+ * sub interval of the channel quality monitoring (5.5.6.4)
+ */
+struct rasta_diagnostic_interval {
+    /**
+     * start of the sub interval in ms (inclusive)
+     */
+    unsigned int interval_start;
+    /**
+     * end of the sub interval in ms (exclusive)
+     */
+    unsigned int interval_end;
+    /**
+     * number of messages whose T_rtd lies in this sub interval
+     */
+    unsigned int message_count;
+    /**
+     * number of messages whose T_alive lies in this sub interval
+     */
+    unsigned int t_alive_message_count;
+};
+
+/**
+ * struct that is passed to all notifications and returned by the connection state request (5.2.1, 5.2.2)
  */
 struct rasta_notification_result {
     /**
-     * copy of the calling rasta connection (this should always be used first)
+     * the connection the notification belongs to
      */
-    // struct rasta_connection connection;
-    void *nothing;
+    struct rasta_connection *connection;
+
+    /**
+     * sender ID, receiver ID and RaSTA network ID identifying the connection
+     */
+    uint32_t sender_id;
+    uint32_t receiver_id;
+    uint32_t network_id;
+
+    /**
+     * the state of the connection (5.6.1)
+     */
+    rasta_connection_state state;
+
+    /**
+     * buffer utilization: number of messages not yet sent or not yet confirmed
+     */
+    unsigned int buffer_used;
+
+    /**
+     * buffer utilization: remaining capacity for such messages
+     */
+    unsigned int buffer_free;
+
+    /**
+     * size of the receive buffer of the partner (N_sendmax) in messages, -1 if unknown
+     */
+    int remote_receive_buffer_size;
+
+    /**
+     * current values of the error counters (5.5.5)
+     */
+    struct rasta_error_counter_values errors;
+
+    /**
+     * distribution of the measured T_rtd and T_alive values (5.5.6.4), valid during the notification only
+     */
+    unsigned int diagnostic_interval_count;
+    const struct rasta_diagnostic_interval *diagnostic_intervals;
 };
 
 /**
