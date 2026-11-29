@@ -129,10 +129,10 @@ uint64_t calc_next_timed_event(struct timed_event_linked_list_s *timed_events, t
  * Can be modified from the calling thread while running.
  */
 void event_system_start(event_system *ev_sys) {
-    uint64_t cur_time = get_nanotime();
-    for (timed_event *current = ev_sys->timed_events.first; current; current = current->next) {
-        current->last_call = cur_time;
-    }
+    uint64_t cur_time;
+    // Timed events keep their schedule across runs of the event loop: enable_timed_event() and reschedule_event()
+    // set the start of the interval. Resetting all events here would extend timers like T_i and T_h whenever the
+    // event loop is (re)entered, e.g. on every call to rasta_recv().
     for (;;) {
         timed_event *next_event;
         cur_time = get_nanotime();

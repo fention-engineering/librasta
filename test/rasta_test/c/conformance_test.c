@@ -365,3 +365,43 @@ void test_conformance_connresp_confirms_timestamp() {
 
     fixture_teardown();
 }
+
+void test_conformance_ti_is_calculated_from_cts() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    uint32_t now = cur_timestamp();
+    f.con.cts_r = now - 1500;
+
+    // 5.5.6.2: T_i = T_max - T_rtd with T_rtd = T_local + Delta t - CTS_PDU
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 10, 16, 0, now - 1000, &f.hashing_context));
+
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+    CU_ASSERT(f.con.t_i <= 1800 - 1000 - 1);
+    CU_ASSERT(f.con.t_i >= 1800 - 1000 - 20);
+    CU_ASSERT_TRUE(f.con.timeout_event.enabled);
+    CU_ASSERT_EQUAL((uint64_t)f.con.t_i * NS_PER_MS, f.con.timeout_event.interval);
+
+    fixture_teardown();
+}
+
+void test_conformance_expired_ti_closes_before_processing() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    uint32_t now = cur_timestamp();
+    f.con.cts_r = now - 1900;
+    f.con.timeout_event.enabled = 1;
+
+    // T_max has elapsed since the reference point CTS_R: the message must not be processed anymore,
+    // instead the connection is closed with DiscReq(4) (Table 18, event T_i)
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 10, 16, 0, now - 100, &f.hashing_context));
+
+    assert_sent_discreq(RASTA_DISC_REASON_TIMEOUT);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    CU_ASSERT_EQUAL(10, f.con.sn_r);
+
+    fixture_teardown();
+}

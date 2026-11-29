@@ -53,6 +53,8 @@ void update_confirmed_attrs(struct rasta_connection *connection, struct RastaPac
     connection->cs_r = receivedPacket->confirmed_sequence_number;
     if (is_timing_relevant(receivedPacket)) {
         connection->cts_r = receivedPacket->confirmed_timestamp;
+        // 5.5.6.2 / 5.5.7: T_i is recalculated and restarted on receipt of a message relevant for the timing supervision
+        sr_restart_ti(connection);
     }
 }
 
@@ -320,9 +322,6 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
             // start sending heartbeats
             enable_timed_event(&connection->send_heartbeat_event);
 
-            // arm the timeout timer
-            enable_timed_event(&connection->timeout_event);
-
             connection->is_new = true;
 
             return 1;
@@ -345,7 +344,6 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
             if (sr_cts_in_seq(connection, &connection->config->sending, receivedPacket)) {
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "CTS in SEQ");
 
-                sr_update_timeout_interval(receivedPacket->confirmed_timestamp, connection, &connection->config->sending);
                 sr_diagnostic_update(connection, receivedPacket, &connection->config->sending);
 
                 // set values according to 5.6.2 [3]
@@ -519,8 +517,9 @@ void handle_conresp(struct rasta_connection *connection, struct RastaPacket *rec
                 // save the N_SENDMAX of remote
                 connection->connected_recv_buffer_size = connectionData.send_max;
 
-                // arm the timeout timer
-                enable_timed_event(&connection->timeout_event);
+                // arm T_i: the ConnResp is not relevant for the timing supervision, so the reference point
+                // is still CTS_R = T_local at the time the ConnReq was sent (5.5.6.2)
+                sr_restart_ti(connection);
 
             } else {
                 // version not accepted -> disconnect

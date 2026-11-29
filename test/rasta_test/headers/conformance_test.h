@@ -12,3 +12,5 @@ void test_conformance_conreq_initializes_csr_and_ctsr();
 void test_conformance_hb_in_start_sets_ctsr();
 void test_conformance_retrresp_does_not_set_ctsr();
 void test_conformance_connresp_confirms_timestamp();
+void test_conformance_ti_is_calculated_from_cts();
+void test_conformance_expired_ti_closes_before_processing();

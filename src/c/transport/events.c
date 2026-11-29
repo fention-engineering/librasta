@@ -160,13 +160,8 @@ int event_connection_expired(void *carry_data, int fd) {
 
     // connection is valid, check current state
     if (connection->current_state == RASTA_CONNECTION_UP || connection->current_state == RASTA_CONNECTION_RETRREQ || connection->current_state == RASTA_CONNECTION_RETRRUN) {
-
-        // fire heartbeat timeout event
-        fire_on_heartbeat_timeout(sr_create_notification_result(NULL, connection));
-
         // T_i expired -> close connection
-        sr_close_connection(connection, RASTA_DISC_REASON_TIMEOUT, 0);
-        logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA HEARTBEAT", "T_i timer expired - \033[91mdisconnected\033[0m");
+        sr_handle_ti_expired(connection);
     }
 
     disable_timed_event(&connection->send_heartbeat_event);

@@ -101,6 +101,8 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_hb_in_start_sets_ctsr", test_conformance_hb_in_start_sets_ctsr);
     CU_add_test(pSuiteRasta, "test_conformance_retrresp_does_not_set_ctsr", test_conformance_retrresp_does_not_set_ctsr);
     CU_add_test(pSuiteRasta, "test_conformance_connresp_confirms_timestamp", test_conformance_connresp_confirms_timestamp);
+    CU_add_test(pSuiteRasta, "test_conformance_ti_is_calculated_from_cts", test_conformance_ti_is_calculated_from_cts);
+    CU_add_test(pSuiteRasta, "test_conformance_expired_ti_closes_before_processing", test_conformance_expired_ti_closes_before_processing);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

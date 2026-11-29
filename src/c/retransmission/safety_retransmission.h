@@ -138,7 +138,25 @@ int sr_check_packet(struct rasta_connection *con, struct logger_t *logger, rasta
 // Diagnostics
 void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_config_sending *cfg);
 void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacket *receivedPacket, rasta_config_sending *cfg);
-void sr_update_timeout_interval(long confirmed_timestamp, struct rasta_connection *con, rasta_config_sending *cfg);
+/**
+ * recalculates the timer T_i = T_max - T_rtd from the reference point CTS_R and (re)starts it (5.5.6.2)
+ * @param con the connection
+ */
+void sr_restart_ti(struct rasta_connection *con);
+
+/**
+ * checks whether the timer T_i is armed and has expired, i.e. T_max has elapsed since the reference point CTS_R
+ * @param con the connection
+ * @return true if T_i has expired
+ */
+bool sr_ti_expired(struct rasta_connection *con);
+
+/**
+ * handles the expiry of T_i according to 5.6.2: send DiscReq(4) and close the connection
+ * @param con the connection
+ * @return 1 (the event loop should be left)
+ */
+int sr_handle_ti_expired(struct rasta_connection *con);
 
 // queue lengths
 unsigned int sr_retransmission_queue_item_count(struct rasta_connection *connection);

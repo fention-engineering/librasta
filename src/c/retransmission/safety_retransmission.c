@@ -13,13 +13,39 @@
 
 void log_main_loop_state(struct rasta_handle *h, event_system *ev_sys, const char *message);
 
-void sr_update_timeout_interval(long confirmed_timestamp, struct rasta_connection *con, rasta_config_sending *cfg) {
-    unsigned long t_local = cur_timestamp();
-    unsigned long t_rtd = t_local + (1000 / sysconf(_SC_CLK_TCK)) - confirmed_timestamp;
-    con->t_i = (uint32_t)(cfg->t_max - t_rtd);
+/**
+ * Granularity of the local clock (Delta t in 5.5.6.2), cur_timestamp() has a resolution of 1 ms
+ */
+#define RASTA_CLOCK_GRANULARITY_MS 1
 
-    // update the timeout start time
-    reschedule_event(&con->timeout_event);
+/**
+ * Age of the reference point CTS_R in local time, i.e. T_local + Delta t - CTS_R (modulo 2^32, 5.5.6.1)
+ */
+static uint32_t sr_age_of_cts_r(struct rasta_connection *con) {
+    return (uint32_t)(cur_timestamp() + RASTA_CLOCK_GRANULARITY_MS - con->cts_r);
+}
+
+void sr_restart_ti(struct rasta_connection *con) {
+    // 5.5.6.2: T_i = T_max - T_rtd with T_rtd = T_local + Delta t - CTS_PDU.
+    // CTS_R has been set to CTS_PDU before, so the timer expires T_max after the reference point CTS_R.
+    uint32_t t_rtd = sr_age_of_cts_r(con);
+    uint32_t t_max = con->config->sending.t_max;
+    con->t_i = (t_rtd >= t_max) ? 0 : t_max - t_rtd;
+
+    con->timeout_event.interval = (uint64_t)con->t_i * NS_PER_MS;
+    enable_timed_event(&con->timeout_event);
+}
+
+bool sr_ti_expired(struct rasta_connection *con) {
+    return con->timeout_event.enabled && sr_age_of_cts_r(con) >= con->config->sending.t_max;
+}
+
+int sr_handle_ti_expired(struct rasta_connection *con) {
+    // 5.6.2, Table 18, event "Zeitspanne ankommende Nachrichten (T_i)": [1] send DiscReq(4) -> Closed
+    fire_on_heartbeat_timeout(sr_create_notification_result(NULL, con));
+    sr_close_connection(con, RASTA_DISC_REASON_TIMEOUT, 0);
+    logger_log(con->logger, LOG_LEVEL_INFO, "RaSTA T_i", "T_i expired - disconnected");
+    return 1;
 }
 
 void reset_diagnostic(struct rasta_connection *connection) {
@@ -76,7 +102,6 @@ void sr_add_app_messages_to_buffer(struct rasta_connection *con, struct RastaPac
         // fire onReceive event
         fire_on_receive(sr_create_notification_result(NULL, con));
 
-        sr_update_timeout_interval(packet->confirmed_timestamp, con, &con->config->sending);
         sr_diagnostic_update(con, packet, &con->config->sending);
     }
 
@@ -639,6 +664,16 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
         freeRastaByteArray(&receivedPacket->data);
         freeRastaByteArray(&receivedPacket->checksum);
         return 0;
+    }
+
+    // The timer T_i may have expired while the event loop was busy. In that case the timely transmission
+    // is not guaranteed anymore (5.5.6.2) and the expiry has to be handled before the message is processed.
+    if ((con->current_state == RASTA_CONNECTION_START || con->current_state == RASTA_CONNECTION_UP ||
+         con->current_state == RASTA_CONNECTION_RETRREQ || con->current_state == RASTA_CONNECTION_RETRRUN) &&
+        sr_ti_expired(con)) {
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        return sr_handle_ti_expired(con);
     }
 
     const int result = handle_received_packet(con, receivedPacket);
