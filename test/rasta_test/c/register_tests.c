@@ -105,6 +105,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_expired_ti_closes_before_processing", test_conformance_expired_ti_closes_before_processing);
     CU_add_test(pSuiteRasta, "test_conformance_hb_out_of_sequence_in_up", test_conformance_hb_out_of_sequence_in_up);
     CU_add_test(pSuiteRasta, "test_conformance_hb_out_of_sequence_in_retrrun", test_conformance_hb_out_of_sequence_in_retrrun);
+    CU_add_test(pSuiteRasta, "test_conformance_data_in_retrrun_is_delivered", test_conformance_data_in_retrrun_is_delivered);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

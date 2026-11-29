@@ -436,3 +436,34 @@ void test_conformance_hb_out_of_sequence_in_up() {
 void test_conformance_hb_out_of_sequence_in_retrrun() {
     assert_hb_out_of_sequence_requests_retransmission(RASTA_CONNECTION_RETRRUN);
 }
+
+static struct RastaPacket create_data(uint32_t sn, uint32_t cs, uint32_t ts, uint32_t cts, unsigned char payload) {
+    struct RastaMessageData app_messages;
+    allocateRastaMessageData(&app_messages, 1);
+    allocateRastaByteArray(&app_messages.data_array[0], 1);
+    app_messages.data_array[0].bytes[0] = payload;
+    struct RastaPacket data = createDataMessage(LOCAL_ID, REMOTE_ID, sn, cs, ts, cts, app_messages, &f.hashing_context);
+    freeRastaMessageData(&app_messages);
+    return data;
+}
+
+void test_conformance_data_in_retrrun_is_delivered() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_RETRRUN);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = cur_timestamp();
+
+    // Table 18: Data with SNinSeq == true and CTSinSeq == true in RetrRun -> [3] -> Up
+    feed(create_data(10, 16, 1234, f.con.cts_r, 0x42));
+
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+    CU_ASSERT_EQUAL(11, f.con.sn_r);
+    CU_ASSERT_EQUAL(16, f.con.cs_r);
+    CU_ASSERT_EQUAL(1234, f.con.ts_r);
+    CU_ASSERT_EQUAL_FATAL(1, fifo_get_size(f.con.fifo_receive));
+    struct RastaByteArray *received = fifo_peek(f.con.fifo_receive);
+    CU_ASSERT_EQUAL(0x42, received->bytes[0]);
+
+    fixture_teardown();
+}

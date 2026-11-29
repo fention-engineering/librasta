@@ -121,8 +121,20 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
             }
         } else if (connection->current_state == RASTA_CONNECTION_RETRRUN) {
             if (sr_cts_in_seq(connection, &connection->config->sending, receivedPacket)) {
+                // 5.6.2: [3] -> Up. A regular data message completes the retransmission (5.5.11).
+                sr_add_app_messages_to_buffer(connection, receivedPacket);
+                result = 1;
+
                 // set values according to 5.6.2 [3]
                 update_connection_attrs(connection, receivedPacket);
+                update_confirmed_attrs(connection, receivedPacket);
+
+                // cs_r updated, remove confirmed messages
+                sr_remove_confirmed_messages(connection);
+
+                connection->current_state = RASTA_CONNECTION_UP;
+                logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Data", "State changed from RetrRun to Up");
+                fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
             } else {
                 logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "retransmission failed, disconnect and close");
                 // retransmission failed, disconnect and close

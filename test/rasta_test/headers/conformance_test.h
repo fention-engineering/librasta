@@ -16,3 +16,4 @@ void test_conformance_ti_is_calculated_from_cts();
 void test_conformance_expired_ti_closes_before_processing();
 void test_conformance_hb_out_of_sequence_in_up();
 void test_conformance_hb_out_of_sequence_in_retrrun();
+void test_conformance_data_in_retrrun_is_delivered();
