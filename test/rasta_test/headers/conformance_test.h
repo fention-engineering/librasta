@@ -11,3 +11,4 @@ void test_conformance_hb_in_start_client();
 void test_conformance_conreq_initializes_csr_and_ctsr();
 void test_conformance_hb_in_start_sets_ctsr();
 void test_conformance_retrresp_does_not_set_ctsr();
+void test_conformance_connresp_confirms_timestamp();

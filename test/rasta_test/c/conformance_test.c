@@ -347,3 +347,21 @@ void test_conformance_retrresp_does_not_set_ctsr() {
 
     fixture_teardown();
 }
+
+void test_conformance_connresp_confirms_timestamp() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    f.info.initial_sequence_number = 1000;
+
+    // 5.5.1 step 2 / 5.5.6.2: the CTS field contains TS_R, i.e. the timestamp of the ConnReq
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 4711, 20, (unsigned char *)"0303", &f.hashing_context));
+
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_CONNRESP, sent.type);
+    CU_ASSERT_EQUAL(1000, sent.sequence_number);
+    CU_ASSERT_EQUAL(500, sent.confirmed_sequence_number);
+    CU_ASSERT_EQUAL(4711, sent.confirmed_timestamp);
+    free_packet(&sent);
+
+    fixture_teardown();
+}

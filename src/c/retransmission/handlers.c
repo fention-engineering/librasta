@@ -434,7 +434,7 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
             // send ConResp
             struct RastaPacket conresp = createConnectionResponse(connection->remote_id, connection->my_id,
                                                                   connection->sn_t, connection->cs_t,
-                                                                  cur_timestamp(), connection->cts_r,
+                                                                  cur_timestamp(), connection->ts_r,
                                                                   connection->config->sending.send_max,
                                                                   version, &connection->redundancy_channel->hashing_context);
 

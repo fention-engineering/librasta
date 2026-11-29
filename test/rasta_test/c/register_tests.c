@@ -100,6 +100,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_conreq_initializes_csr_and_ctsr", test_conformance_conreq_initializes_csr_and_ctsr);
     CU_add_test(pSuiteRasta, "test_conformance_hb_in_start_sets_ctsr", test_conformance_hb_in_start_sets_ctsr);
     CU_add_test(pSuiteRasta, "test_conformance_retrresp_does_not_set_ctsr", test_conformance_retrresp_does_not_set_ctsr);
+    CU_add_test(pSuiteRasta, "test_conformance_connresp_confirms_timestamp", test_conformance_connresp_confirms_timestamp);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE
