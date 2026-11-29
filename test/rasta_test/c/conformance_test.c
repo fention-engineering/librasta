@@ -1126,3 +1126,36 @@ void test_conformance_redundancy_delivers_in_sequence_with_full_defer_queue() {
 
     red_fixture_teardown();
 }
+
+void test_conformance_wrong_safety_code_is_detected() {
+    red_fixture_setup();
+    // use the lower half of MD4 as safety code (5.3.11 option 2)
+    f.channel.hashing_context.hash_length = RASTA_CHECKSUM_8B;
+    f.hashing_context.hash_length = RASTA_CHECKSUM_8B;
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = cur_timestamp();
+    f.channel.seq_rx = 3;
+    f.channel.seq_tx = 3;
+
+    // a heartbeat whose safety code is corrupted on the transport channel
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 10, 16, 0, f.con.cts_r, &f.hashing_context);
+    struct RastaRedundancyPacket packet;
+    createRedundancyPacket(3, &hb, f.info.redundancy.crc_type, &packet);
+    struct RastaByteArray wire = rastaRedundancyPacketToBytes(&packet, &f.hashing_context);
+    wire.bytes[wire.length - 1] ^= 0x01;
+    freeRastaByteArray(&hb.data);
+    freeRastaByteArray(&hb.checksum);
+
+    struct RastaRedundancyPacket received;
+    bytesToRastaRedundancyPacket(wire, f.info.redundancy.crc_type, &f.channel.hashing_context, &received);
+    freeRastaByteArray(&wire);
+    red_f_receiveData(&f.con, &f.channel, received, 0);
+
+    // 5.5.2 step 1: the message is discarded and EC_safety is increased
+    CU_ASSERT_EQUAL(1, f.con.errors.safety);
+    CU_ASSERT_EQUAL(10, f.con.sn_r);
+
+    red_fixture_teardown();
+}

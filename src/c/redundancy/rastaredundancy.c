@@ -17,13 +17,11 @@
  * delivers the carried SR layer PDU to the next higher layer and releases it
  */
 static int red_deliver_to_upper_layer(rasta_connection *con, rasta_redundancy_channel *channel, struct RastaPacket *inner) {
-    struct RastaByteArray bytes = rastaModuleToBytes(inner, &channel->hashing_context);
-    struct RastaPacket packet;
-    bytesToRastaPacket(bytes, &channel->hashing_context, &packet);
-    freeRastaByteArray(&bytes);
-    freeRastaByteArray(&inner->data);
-    freeRastaByteArray(&inner->checksum);
-    return sr_receive(con, &packet);
+    (void)channel;
+    // The SR layer PDU is passed on exactly as received. Its safety code has been verified against the received
+    // bytes when the PDU was parsed (checksum_correct); it must not be recomputed here (5.5.2 step 1).
+    // sr_receive() takes ownership of the data and checksum of the PDU.
+    return sr_receive(con, inner);
 }
 
 /**
