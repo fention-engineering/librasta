@@ -1081,6 +1081,8 @@ static void red_fixture_teardown() {
 // A redundancy layer PDU carrying a heartbeat
 static struct RastaRedundancyPacket red_packet(uint32_t sequence_number) {
     struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 0, 0, 0, 0, &f.hashing_context);
+    // as if parsed from a received PDU with a correct safety code
+    hb.checksum_correct = 1;
     struct RastaRedundancyPacket packet;
     createRedundancyPacket(sequence_number, &hb, f.info.redundancy.crc_type, &packet);
     return packet;
