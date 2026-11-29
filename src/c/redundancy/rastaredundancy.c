@@ -68,11 +68,6 @@ int red_f_receiveData(rasta_connection *con, rasta_redundancy_channel *channel, 
 
     // else checksum correct
 
-    { // Diagnostics
-        // increase amount of received packets of this channel
-        channel->transport_channels[channel_id].diagnostics_data.received_packets += 1;
-    }
-
     // only accept pdu with seq. nr = 0 as first message
     if (channel->seq_rx == 0 && channel->seq_tx == 0 && packet.sequence_number != 0) {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: first seq_pdu != 0", channel_id);
@@ -87,29 +82,18 @@ int red_f_receiveData(rasta_connection *con, rasta_redundancy_channel *channel, 
     uint32_t distance = (uint32_t)(packet.sequence_number - channel->seq_rx);
     uint32_t max_distance = channel->configuration_parameters.n_deferqueue_size * 10;
 
+    if ((int32_t)distance >= 0 && distance <= max_distance) {
+        // 6.6.3.2: diagnosis of the transport channel. A message is received for the first time unless it has
+        // already been delivered (SeqPDU < SeqRX) or is waiting in the defer queue.
+        bool first_arrival = !deferqueue_contains(&channel->defer_q, packet.sequence_number);
+        red_diagnostics_message_received(channel, (unsigned int)channel_id, packet.sequence_number, first_arrival);
+    } else if ((int32_t)distance < 0) {
+        red_diagnostics_message_received(channel, (unsigned int)channel_id, packet.sequence_number, false);
+    }
+
     if ((int32_t)distance < 0) {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: seq_pdu < seq_rx", channel_id);
         // message has been received by other transport channel
-
-        { // Diagnostics
-            // -> calculate delay by looking for the received ts in diagnostics queue
-
-            unsigned long ts = deferqueue_get_ts(&channel->diagnostics_packet_buffer, packet.sequence_number);
-            if (ts != 0) {
-                // seq_pdu was in queue, received time is ts
-                unsigned long delay = cur_timestamp() - ts;
-
-                // if delay > T_SEQ, message is late
-                if (delay > channel->configuration_parameters.t_seq) {
-                    // channel is late, increase missed counter
-                    channel->transport_channels[channel_id].diagnostics_data.n_missed++;
-                } else {
-                    // update t_drift and t_drift2
-                    channel->transport_channels[channel_id].diagnostics_data.t_drift += delay;
-                    channel->transport_channels[channel_id].diagnostics_data.t_drift2 += (delay * delay);
-                }
-            }
-        }
 
         // discard message
     } else if (distance == 0) {
@@ -117,13 +101,6 @@ int red_f_receiveData(rasta_connection *con, rasta_redundancy_channel *channel, 
                    channel_id);
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: seq_pdu=%lu, seq_rx=%lu",
                    channel_id, (long unsigned int)packet.sequence_number, (long unsigned int)channel->seq_rx);
-
-        { // Diagnostics
-            // received packet as first transport channel -> add with ts to diagnostics buffer
-            if (!deferqueue_add(&channel->diagnostics_packet_buffer, packet, cur_timestamp())) {
-                logger_log(channel->logger, LOG_LEVEL_INFO, "RaSTA Red receive", "diagnostics packet buffer is full");
-            }
-        }
 
         // 6.6.4.4.3, Figure 17: deliver the message to the next higher layer, SeqRX++, call f_deliverDeferQueue().
         // The message is delivered regardless of the fill level of the defer queue.

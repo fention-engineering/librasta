@@ -102,8 +102,6 @@ int channel_receive_event(void *carry_data, int fd) {
         transport_channel->connected = true;
     }
 
-    run_channel_diagnostics(connection->redundancy_channel, transport_channel->id);
-
     logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA RedMux receive", "Channel %d calling receive", transport_channel->id);
 
     // when performing DTLS accept, len = 0 doesn't signal a broken connection

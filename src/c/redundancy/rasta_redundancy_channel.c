@@ -20,8 +20,8 @@ void redundancy_channel_init(rasta_redundancy_channel *channel) {
     // init defer queue
     deferqueue_clear(&channel->defer_q);
 
-    // init diagnostics buffer
-    deferqueue_clear(&channel->diagnostics_packet_buffer);
+    // start a new measurement window of the diagnosis (6.6.3.2)
+    red_diagnostics_reset(channel);
 }
 
 int redundancy_channel_connect(redundancy_mux *mux, rasta_redundancy_channel *channel) {
@@ -69,8 +69,8 @@ void redundancy_channel_alloc(struct rasta_handle *h, struct logger_t *logger, c
     // init defer queue
     channel->defer_q = deferqueue_init(config->redundancy.n_deferqueue_size);
 
-    // init diagnostics buffer
-    channel->diagnostics_packet_buffer = deferqueue_init(10 * config->redundancy.n_deferqueue_size);
+    // init diagnostics data
+    red_diagnostics_init(channel, 10 * config->redundancy.n_deferqueue_size);
 
     // init hashing context
     channel->hashing_context.hash_length = config->sending.md4_type;
@@ -104,8 +104,8 @@ void redundancy_channel_alloc(struct rasta_handle *h, struct logger_t *logger, c
 }
 
 void redundancy_channel_free(rasta_redundancy_channel *channel) {
-    // destroy the diagnostics buffer
-    deferqueue_destroy(&channel->diagnostics_packet_buffer);
+    // destroy the diagnostics data
+    red_diagnostics_free(channel);
 
     // destroy the defer queue
     deferqueue_destroy(&channel->defer_q);

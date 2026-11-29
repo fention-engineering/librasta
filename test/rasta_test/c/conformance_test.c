@@ -877,7 +877,6 @@ void test_conformance_ti_expires_in_start() {
     f.channel.seq_rx = 5;
     f.channel.seq_tx = 5;
     f.channel.defer_q = deferqueue_init(2);
-    f.channel.diagnostics_packet_buffer = deferqueue_init(2);
     carry.handle = &f.con.heartbeat_handle;
     carry.connection = &f.con;
     CU_ASSERT_EQUAL(0, event_connection_expired(&carry, -1));
@@ -887,7 +886,6 @@ void test_conformance_ti_expires_in_start() {
     CU_ASSERT_EQUAL(0, f.channel.seq_rx);
     CU_ASSERT_EQUAL(0, f.channel.seq_tx);
     deferqueue_destroy(&f.channel.defer_q);
-    deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
     fixture_teardown();
 }
 
@@ -1067,7 +1065,6 @@ static void red_fixture_setup() {
     f.channel.logger = &f.logger;
     f.channel.configuration_parameters = f.info.redundancy;
     f.channel.defer_q = deferqueue_init(f.info.redundancy.n_deferqueue_size);
-    f.channel.diagnostics_packet_buffer = deferqueue_init(10 * f.info.redundancy.n_deferqueue_size);
     f.con.defer_timeout_carry_data.connection = &f.con;
 }
 
@@ -1077,7 +1074,6 @@ static void red_fixture_teardown() {
         freeRastaByteArray(&f.channel.defer_q.elements[i].packet.data.checksum);
     }
     deferqueue_destroy(&f.channel.defer_q);
-    deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
     fixture_teardown();
 }
 
@@ -1191,7 +1187,6 @@ void test_conformance_defer_timeout() {
 void test_conformance_server_down_state() {
     fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
     f.channel.defer_q = deferqueue_init(2);
-    f.channel.diagnostics_packet_buffer = deferqueue_init(2);
     struct RastaPacket sent;
 
     // Table 18: a ConnReq in Closed is ignored
@@ -1217,7 +1212,6 @@ void test_conformance_server_down_state() {
     CU_ASSERT_FALSE(pop_sent(&sent));
 
     deferqueue_destroy(&f.channel.defer_q);
-    deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
     fixture_teardown();
 }
 
@@ -1296,5 +1290,75 @@ void test_conformance_channel_quality_monitoring() {
     CU_ASSERT_EQUAL(0, f.con.received_diagnostic_message_count);
     CU_ASSERT_EQUAL(0, f.con.diagnostic_intervals[0].message_count);
 
+    fixture_teardown();
+}
+
+static struct {
+    int calls;
+    int n_diagnose[2];
+    int n_missed[2];
+    unsigned long t_drift[2];
+    unsigned int transport_channel[2];
+} red_diag;
+
+static void capture_red_diagnostics(redundancy_mux *mux, int n_diagnose, int n_missed, unsigned long t_drift,
+                                    unsigned long t_drift2, unsigned long redundancy_channel_id, unsigned int transport_channel) {
+    (void)mux;
+    (void)t_drift2;
+    (void)redundancy_channel_id;
+    if (red_diag.calls < 2) {
+        red_diag.n_diagnose[red_diag.calls] = n_diagnose;
+        red_diag.n_missed[red_diag.calls] = n_missed;
+        red_diag.t_drift[red_diag.calls] = t_drift;
+        red_diag.transport_channel[red_diag.calls] = transport_channel;
+    }
+    red_diag.calls++;
+}
+
+void test_conformance_redundancy_diagnostics() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    memset(&red_diag, 0, sizeof(red_diag));
+    rasta_transport_channel transport_channels[2];
+    memset(transport_channels, 0, sizeof(transport_channels));
+    f.channel.transport_channels = transport_channels;
+    f.channel.transport_channel_count = 2;
+    f.channel.configuration_parameters = f.info.redundancy;
+    f.channel.configuration_parameters.n_diagnose = 3;
+    f.mux.notifications.on_diagnostics_available = capture_red_diagnostics;
+    red_diagnostics_init(&f.channel, 10);
+
+    // 6.6.3.2: message 1 on both channels, message 2 only on channel 0, message 3 first on channel 1
+    red_diagnostics_message_received(&f.channel, 0, 1, true);
+    red_diagnostics_message_received(&f.channel, 1, 1, false);
+    red_diagnostics_message_received(&f.channel, 0, 2, true);
+    red_diagnostics_message_received(&f.channel, 1, 3, true);
+    red_diagnostics_message_received(&f.channel, 0, 3, false);
+    CU_ASSERT_EQUAL(0, red_diag.calls);
+
+    // T_seq elapses: the three messages are evaluated, which completes the measurement window of N_diagnose = 3
+    for (unsigned i = 0; i < f.channel.diagnostics_entry_count; i++) {
+        f.channel.diagnostics_entries[i].first_received -= f.info.redundancy.t_seq + 1;
+    }
+    red_diagnostics_message_received(&f.channel, 0, 4, true);
+
+    CU_ASSERT_EQUAL_FATAL(2, red_diag.calls);
+    CU_ASSERT_EQUAL(3, red_diag.n_diagnose[0]);
+    CU_ASSERT_EQUAL(0, red_diag.transport_channel[0]);
+    CU_ASSERT_EQUAL(0, red_diag.n_missed[0]);
+    CU_ASSERT_EQUAL(1, red_diag.transport_channel[1]);
+    CU_ASSERT_EQUAL(1, red_diag.n_missed[1]);
+    // the counters are reset for the next window, message 4 is still observed
+    CU_ASSERT_EQUAL(0, transport_channels[1].diagnostics_data.n_missed);
+    CU_ASSERT_EQUAL(1, f.channel.diagnostics_entry_count);
+
+    // a message arriving more than T_seq after the first arrival counts as missed, not as delay
+    f.channel.diagnostics_entries[0].first_received -= f.info.redundancy.t_seq + 1;
+    red_diagnostics_message_received(&f.channel, 1, 4, false);
+    CU_ASSERT_EQUAL(0, transport_channels[1].diagnostics_data.t_drift);
+    CU_ASSERT_EQUAL(1, transport_channels[1].diagnostics_data.n_missed);
+
+    red_diagnostics_free(&f.channel);
+    f.channel.transport_channels = &f.transport;
+    f.channel.transport_channel_count = 1;
     fixture_teardown();
 }

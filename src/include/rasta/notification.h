@@ -77,9 +77,10 @@ typedef void (*on_new_connection_ptr)(redundancy_mux *, unsigned long);
  * 4th parameter is T_drift
  * 5th parameter is T_drift2
  * 6th parameter is id of redundancy channel where the notification originates
+ * 7th parameter is the index of the transport channel the values belong to
  */
 typedef void (*on_diagnostics_available_red_ptr)(redundancy_mux *, int, int, unsigned long, unsigned long,
-                                                 unsigned long);
+                                                 unsigned long, unsigned int);
 
 /**
  * function pointers for the notifications that are specified in 5.2.2

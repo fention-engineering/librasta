@@ -42,9 +42,16 @@ typedef struct rasta_redundancy_channel {
     struct defer_queue defer_q;
 
     /**
-     * used to store all received packets within a diagnose window
+     * the messages whose arrival on the transport channels is observed for the diagnosis (6.6.3.2)
      */
-    struct defer_queue diagnostics_packet_buffer;
+    struct rasta_redundancy_diagnostics_entry *diagnostics_entries;
+    unsigned int diagnostics_capacity;
+    unsigned int diagnostics_entry_count;
+
+    /**
+     * the number of messages that have been evaluated in the current measurement window (N_diagnose)
+     */
+    unsigned int diagnostics_message_count;
 
     /**
      * the transport channels of the partner (client) when running in server mode.

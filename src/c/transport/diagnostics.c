@@ -1,119 +1,121 @@
 #include "diagnostics.h"
 
 #include "../redundancy/rasta_red_multiplexer.h"
+#include "../util/rmemory.h"
 #include "transport.h"
 
 /**
- * wrapper for parameter in the diagnose notification thread handler
+ * fires the diagnostic notification of the redundancy layer for one transport channel (6.2.2)
  */
-struct diagnose_notification_parameter_wrapper {
-    /**
-     * the used redundancy multiplexer
-     */
-    redundancy_mux *mux;
-
-    /**
-     * value of N_diagnose
-     */
-    int n_diagnose;
-
-    /**
-     * current value of N_missed
-     */
-    int n_missed;
-
-    /**
-     * current value of T_drift
-     */
-    unsigned long t_drift;
-
-    /**
-     * current value of T_drift2
-     */
-    unsigned long t_drift2;
-
-    /**
-     * associated id of the redundancy channel this notification origins from
-     */
-    unsigned long channel_id;
-};
-
-/**
- * the is the function that handles the call of the onDiagnosticsAvailable notification pointer.
- * this runs on the main thread
- * @param wrapper a wrapper that contains the mux and the diagnose data
- * @return unused
- */
-void red_on_diagnostic_caller(struct diagnose_notification_parameter_wrapper *w) {
-    logger_log(w->mux->logger, LOG_LEVEL_DEBUG, "RaSTA Redundancy onDiagnostics caller", "calling onDiagnostics function");
-    (*w->mux->notifications.on_diagnostics_available)(w->mux, w->n_diagnose, w->n_missed, w->t_drift, w->t_drift2, w->channel_id);
-
-    w->mux->notifications_running = (unsigned short)(w->mux->notifications_running - 1);
-}
-
-/**
- * fires the onDiagnoseAvailable event.
- * This implementation will take care if the function pointer is NULL and start a thread to call the notification
- * @param mux the redundancy multiplexer that is used
- * @param n_diagnose the value of N_Diagnose
- * @param n_missed the current value of N_missed
- * @param t_drift the current value of T_drift
- * @param t_drift2 the current value of T_drift2
- * @param id the id of the redundancy channel
- */
-void red_call_on_diagnostic(redundancy_mux *mux, int n_diagnose,
-                            int n_missed, unsigned long t_drift, unsigned long t_drift2, unsigned long id) {
-    if (mux->notifications.on_diagnostics_available == NULL) {
+static void red_call_on_diagnostic(rasta_redundancy_channel *channel, unsigned int transport_channel_index) {
+    redundancy_mux *mux = channel->mux;
+    if (mux == NULL || mux->notifications.on_diagnostics_available == NULL) {
         // notification not set, do nothing
         return;
     }
 
-    mux->notifications_running++;
-
-    struct diagnose_notification_parameter_wrapper wrapper;
-    wrapper.mux = mux;
-    wrapper.n_diagnose = n_diagnose;
-    wrapper.n_missed = n_missed;
-    wrapper.t_drift = t_drift;
-    wrapper.t_drift2 = t_drift2;
-    wrapper.channel_id = id;
-
-    red_on_diagnostic_caller(&wrapper);
-
-    logger_log(mux->logger, LOG_LEVEL_DEBUG, "RaSTA Redundancy call onDiagnostics", "called onDiagnostics");
+    rasta_redundancy_diagnostics_data *data = &channel->transport_channels[transport_channel_index].diagnostics_data;
+    (*mux->notifications.on_diagnostics_available)(mux, (int)channel->configuration_parameters.n_diagnose, data->n_missed,
+                                                   data->t_drift, data->t_drift2, channel->associated_id, transport_channel_index);
 }
 
-void run_channel_diagnostics(rasta_redundancy_channel *current, unsigned int transport_channel_index) {
-    int n_diagnose = current->mux->config->redundancy.n_diagnose;
+void red_diagnostics_init(rasta_redundancy_channel *channel, unsigned int capacity) {
+    channel->diagnostics_entries = rmalloc(capacity * sizeof(struct rasta_redundancy_diagnostics_entry));
+    channel->diagnostics_capacity = capacity;
+    channel->diagnostics_entry_count = 0;
+    channel->diagnostics_message_count = 0;
+}
 
-    unsigned long channel_diag_start_time = current->transport_channels[transport_channel_index].diagnostics_data.start_time;
-
-    if (cur_timestamp() - channel_diag_start_time >= (unsigned long)n_diagnose) {
-        // increase n_missed by amount of messages that are not received
-
-        // amount of missed packets
-        int missed_count = current->diagnostics_packet_buffer.count -
-                           current->transport_channels[transport_channel_index].diagnostics_data.received_packets;
-
-        // increase n_missed
-        current->transport_channels[transport_channel_index].diagnostics_data.n_missed += missed_count;
-
-        // window finished, fire event
-        // fire diagnostic notification
-        red_call_on_diagnostic(current->mux,
-                               current->mux->config->redundancy.n_diagnose,
-                               current->transport_channels[transport_channel_index].diagnostics_data.n_missed,
-                               current->transport_channels[transport_channel_index].diagnostics_data.t_drift,
-                               current->transport_channels[transport_channel_index].diagnostics_data.t_drift2,
-                               current->associated_id);
-
-        // reset values
-        current->transport_channels[transport_channel_index].diagnostics_data.n_missed = 0;
-        current->transport_channels[transport_channel_index].diagnostics_data.received_packets = 0;
-        current->transport_channels[transport_channel_index].diagnostics_data.t_drift = 0;
-        current->transport_channels[transport_channel_index].diagnostics_data.t_drift2 = 0;
-        current->transport_channels[transport_channel_index].diagnostics_data.start_time = cur_timestamp();
-
-        deferqueue_clear(&current->diagnostics_packet_buffer);
+void red_diagnostics_reset(rasta_redundancy_channel *channel) {
+    channel->diagnostics_entry_count = 0;
+    channel->diagnostics_message_count = 0;
+    for (unsigned int i = 0; i < channel->transport_channel_count; i++) {
+        channel->transport_channels[i].diagnostics_data.n_missed = 0;
+        channel->transport_channels[i].diagnostics_data.t_drift = 0;
+        channel->transport_channels[i].diagnostics_data.t_drift2 = 0;
     }
+}
+
+void red_diagnostics_free(rasta_redundancy_channel *channel) {
+    rfree(channel->diagnostics_entries);
+    channel->diagnostics_entries = NULL;
+    channel->diagnostics_capacity = 0;
+    channel->diagnostics_entry_count = 0;
+}
+
+/**
+ * completes the observation of the oldest message: every transport channel that did not deliver it within
+ * T_seq counts it as missed (6.6.3.2 (2)). At the end of the measurement window the values of every transport
+ * channel are reported and reset (6.6.3.2 (3) and (4)).
+ */
+static void red_diagnostics_finish_oldest(rasta_redundancy_channel *channel) {
+    struct rasta_redundancy_diagnostics_entry *entry = &channel->diagnostics_entries[0];
+    for (unsigned int i = 0; i < channel->transport_channel_count; i++) {
+        if (!(entry->received_on & (1u << i))) {
+            channel->transport_channels[i].diagnostics_data.n_missed++;
+        }
+    }
+
+    // remove the entry, the entries are ordered by their first arrival
+    channel->diagnostics_entry_count--;
+    for (unsigned int i = 0; i < channel->diagnostics_entry_count; i++) {
+        channel->diagnostics_entries[i] = channel->diagnostics_entries[i + 1];
+    }
+
+    channel->diagnostics_message_count++;
+    if (channel->diagnostics_message_count >= (unsigned int)channel->configuration_parameters.n_diagnose) {
+        for (unsigned int i = 0; i < channel->transport_channel_count; i++) {
+            red_call_on_diagnostic(channel, i);
+        }
+        // keep the messages that are still observed, they belong to the next window
+        unsigned int observed = channel->diagnostics_entry_count;
+        red_diagnostics_reset(channel);
+        channel->diagnostics_entry_count = observed;
+    }
+}
+
+void red_diagnostics_message_received(rasta_redundancy_channel *channel, unsigned int transport_channel_index,
+                                      uint32_t sequence_number, bool first_arrival) {
+    if (channel->diagnostics_entries == NULL || transport_channel_index >= 32) {
+        return;
+    }
+
+    uint32_t now = cur_timestamp();
+    uint32_t t_seq = channel->configuration_parameters.t_seq;
+
+    // messages whose first arrival is more than T_seq ago cannot arrive in time anymore on the other channels
+    while (channel->diagnostics_entry_count > 0 &&
+           (uint32_t)(now - channel->diagnostics_entries[0].first_received) > t_seq) {
+        red_diagnostics_finish_oldest(channel);
+    }
+
+    if (first_arrival) {
+        if (channel->diagnostics_entry_count == channel->diagnostics_capacity) {
+            red_diagnostics_finish_oldest(channel);
+        }
+        // 6.6.3.2 (2a): the value 0 is added to T_drift of the channel the message arrived on first
+        struct rasta_redundancy_diagnostics_entry *entry = &channel->diagnostics_entries[channel->diagnostics_entry_count++];
+        entry->sequence_number = sequence_number;
+        entry->first_received = now;
+        entry->received_on = 1u << transport_channel_index;
+        return;
+    }
+
+    for (unsigned int i = 0; i < channel->diagnostics_entry_count; i++) {
+        struct rasta_redundancy_diagnostics_entry *entry = &channel->diagnostics_entries[i];
+        if (entry->sequence_number != sequence_number) {
+            continue;
+        }
+        if (entry->received_on & (1u << transport_channel_index)) {
+            // duplicate on the same transport channel
+            return;
+        }
+        // 6.6.3.2 (2b): the delay compared to the fastest transport channel in ms
+        unsigned long delay = (uint32_t)(now - entry->first_received);
+        entry->received_on |= 1u << transport_channel_index;
+        channel->transport_channels[transport_channel_index].diagnostics_data.t_drift += delay;
+        channel->transport_channels[transport_channel_index].diagnostics_data.t_drift2 += delay * delay;
+        return;
+    }
+    // the message is not observed anymore, it has already been counted as missed (late) on this channel
 }
