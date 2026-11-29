@@ -405,3 +405,34 @@ void test_conformance_expired_ti_closes_before_processing() {
 
     fixture_teardown();
 }
+
+static void assert_hb_out_of_sequence_requests_retransmission(rasta_sr_state state) {
+    fixture_setup(RASTA_ROLE_CLIENT, state);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cs_t = 9;
+
+    // Table 18: HB with SNinSeq == false in Up / RetrRun -> [4] discard message, send RetrReq -> RetrReq
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 12, 16, 0, f.con.cts_r, &f.hashing_context));
+
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_RETRREQ, sent.type);
+    CU_ASSERT_EQUAL(20, sent.sequence_number);
+    CU_ASSERT_EQUAL(9, sent.confirmed_sequence_number);
+    free_packet(&sent);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_RETRREQ, f.con.current_state);
+    CU_ASSERT_EQUAL(10, f.con.sn_r);
+
+    fixture_teardown();
+}
+
+void test_conformance_hb_out_of_sequence_in_up() {
+    assert_hb_out_of_sequence_requests_retransmission(RASTA_CONNECTION_UP);
+}
+
+void test_conformance_hb_out_of_sequence_in_retrrun() {
+    assert_hb_out_of_sequence_requests_retransmission(RASTA_CONNECTION_RETRRUN);
+}

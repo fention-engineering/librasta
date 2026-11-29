@@ -368,11 +368,10 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "SN not in SEQ");
 
         if (connection->current_state == RASTA_CONNECTION_UP || connection->current_state == RASTA_CONNECTION_RETRRUN) {
-            // ignore message, send RetrReq and goto state RetrReq
-            // TODO:send retransmission
-            // send_retrreq(connection);
+            // 5.6.2: [4] discard message, send RetrReq -> RetrReq
+            logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "Send retransmission request");
+            sendRetransmissionRequest(connection);
             connection->current_state = RASTA_CONNECTION_RETRREQ;
-            logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "Send retransmission");
 
             // fire connection state changed event
             fire_on_connection_state_change(sr_create_notification_result(NULL, connection));

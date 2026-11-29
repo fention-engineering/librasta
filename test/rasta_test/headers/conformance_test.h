@@ -14,3 +14,5 @@ void test_conformance_retrresp_does_not_set_ctsr();
 void test_conformance_connresp_confirms_timestamp();
 void test_conformance_ti_is_calculated_from_cts();
 void test_conformance_expired_ti_closes_before_processing();
+void test_conformance_hb_out_of_sequence_in_up();
+void test_conformance_hb_out_of_sequence_in_retrrun();
