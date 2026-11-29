@@ -95,6 +95,8 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_cts_overflow", test_conformance_cts_overflow);
     CU_add_test(pSuiteRasta, "test_conformance_remove_confirmed_keeps_unconfirmed", test_conformance_remove_confirmed_keeps_unconfirmed);
     CU_add_test(pSuiteRasta, "test_conformance_remove_confirmed_overflow", test_conformance_remove_confirmed_overflow);
+    CU_add_test(pSuiteRasta, "test_conformance_hb_in_start_server_sn_not_in_seq", test_conformance_hb_in_start_server_sn_not_in_seq);
+    CU_add_test(pSuiteRasta, "test_conformance_hb_in_start_client", test_conformance_hb_in_start_client);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

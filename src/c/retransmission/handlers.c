@@ -274,22 +274,18 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
         // heartbeat is for connection setup
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "Establish connection");
 
-        // if SN not in Seq -> disconnect and close connection
-        if (!sr_sn_in_seq(connection, receivedPacket)) {
-            logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Heartbeat", "Connection HB SN not in Seq");
-
-            if (connection->role == RASTA_ROLE_SERVER) {
-                // SN not in Seq
-                sr_close_connection(connection, RASTA_DISC_REASON_SEQNERROR, 0);
-            } else {
-                // Client
-                sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
-            }
+        // 5.6.2: a client does not expect a heartbeat in state START -> DiscReq(2)
+        if (connection->role == RASTA_ROLE_CLIENT) {
+            logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Heartbeat", "Client received HB in state START");
+            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+            return 0;
         }
 
-        // if client receives HB in START -> disconnect and close
-        if (connection->role == RASTA_ROLE_CLIENT) {
-            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        // 5.6.2: server and SN not in Seq -> DiscReq(3)
+        if (!sr_sn_in_seq(connection, receivedPacket)) {
+            logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Heartbeat", "Connection HB SN not in Seq");
+            sr_close_connection(connection, RASTA_DISC_REASON_SEQNERROR, 0);
+            return 0;
         }
 
         if (sr_cts_in_seq(connection, &connection->config->sending, receivedPacket)) {

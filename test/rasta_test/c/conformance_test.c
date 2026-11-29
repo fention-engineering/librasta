@@ -89,6 +89,41 @@ static void fixture_setup(rasta_role role, rasta_sr_state state) {
     f.con.hb_locked = 0;
 }
 
+// Feeds a packet into the safety and retransmission layer as if it had passed the redundancy layer
+static int feed(struct RastaPacket packet) {
+    packet.checksum_correct = 1;
+    return sr_receive(&f.con, &packet);
+}
+
+// Decodes the next PDU that was sent by the safety and retransmission layer. Returns 0 if nothing was sent.
+static int pop_sent(struct RastaPacket *packet) {
+    struct RastaByteArray *sent = fifo_pop(f.sent);
+    if (sent == NULL) {
+        return 0;
+    }
+    // skip the 8 byte redundancy layer header, no redundancy checksum is used
+    struct RastaByteArray inner = {.bytes = sent->bytes + 8, .length = sent->length - 8};
+    bytesToRastaPacket(inner, &f.hashing_context, packet);
+    freeRastaByteArray(sent);
+    rfree(sent);
+    return 1;
+}
+
+static void free_packet(struct RastaPacket *packet) {
+    freeRastaByteArray(&packet->data);
+    freeRastaByteArray(&packet->checksum);
+}
+
+// Asserts that the next sent PDU is a DiscReq with the given reason
+static void assert_sent_discreq(unsigned short reason) {
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DISCREQ, sent.type);
+    struct RastaDisconnectionData data = extractRastaDisconnectionData(&sent);
+    CU_ASSERT_EQUAL(reason, data.reason);
+    free_packet(&sent);
+}
+
 static void free_byte_array_fifo(fifo_t **fifo) {
     struct RastaByteArray *elem;
     while ((elem = fifo_pop(*fifo)) != NULL) {
@@ -221,6 +256,40 @@ void test_conformance_remove_confirmed_overflow() {
     CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_retransmission));
     struct RastaByteArray *remaining = fifo_peek(f.con.fifo_retransmission);
     CU_ASSERT_EQUAL(1, leLongToHost(&remaining->bytes[12]));
+
+    fixture_teardown();
+}
+
+void test_conformance_hb_in_start_server_sn_not_in_seq() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
+    f.con.sn_r = 100;
+    f.con.sn_t = 50;
+    f.con.cs_r = 48;
+
+    // Table 18, Start / Server: HB with SNinSeq == false -> DiscReq(3) -> Closed
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 101, 49, 0, 0, &f.hashing_context));
+
+    assert_sent_discreq(RASTA_DISC_REASON_SEQNERROR);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    fixture_teardown();
+}
+
+void test_conformance_hb_in_start_client() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_START);
+    f.con.sn_r = 100;
+    f.con.sn_t = 50;
+    f.con.cs_r = 48;
+
+    // Table 18, Start / Client: HB -> DiscReq(2) -> Closed
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 100, 49, 0, 0, &f.hashing_context));
+
+    assert_sent_discreq(RASTA_DISC_REASON_UNEXPECTEDTYPE);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
 
     fixture_teardown();
 }

@@ -6,3 +6,5 @@ void test_conformance_cs_overflow();
 void test_conformance_cts_overflow();
 void test_conformance_remove_confirmed_keeps_unconfirmed();
 void test_conformance_remove_confirmed_overflow();
+void test_conformance_hb_in_start_server_sn_not_in_seq();
+void test_conformance_hb_in_start_client();
