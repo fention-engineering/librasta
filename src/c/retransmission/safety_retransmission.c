@@ -87,27 +87,25 @@ void sr_remove_confirmed_messages(struct rasta_connection *con) {
     // remove confirmed messages from retransmission fifo
     logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA remove confirmed", "confirming messages with SN_PDU <= %lu", (long unsigned int)con->cs_r);
 
+    // 5.5.11: a sent message with SN_PDU = x is confirmed, if CS_R = y and y - x >= 0 (modulo 2^32).
+    // The retransmission queue only contains Data and RetrData messages, so CS_R does not necessarily
+    // refer to an element of the queue (e.g. if it confirms a heartbeat). Therefore, only the leading
+    // elements that are actually confirmed may be removed, all others have to be kept until confirmation.
     struct RastaByteArray *elem;
-    while ((elem = fifo_pop(con->fifo_retransmission)) != NULL) {
-        struct RastaPacket packet;
-        bytesToRastaPacket(*elem, &con->redundancy_channel->hashing_context, &packet);
-        logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA remove confirmed", "removing packet with sn = %lu",
-                   (long unsigned int)packet.sequence_number);
+    while ((elem = fifo_peek(con->fifo_retransmission)) != NULL) {
+        uint32_t sequence_number = leLongToHost(&elem->bytes[12]);
 
-        freeRastaByteArray(elem);
-        freeRastaByteArray(&packet.data);
-        freeRastaByteArray(&packet.checksum);
-        rfree(elem);
-
-        // message is confirmed when CS_R - SN_PDU >= 0
-        // equivalent to SN_PDU <= CS_R
-        if (packet.sequence_number == con->cs_r) {
-            // this packet has the last same sequence number as the confirmed sn, i.e. the next packet in the queue's
-            // SN_PDU will be bigger than CS_R (because of FIFO property of mqueue)
-            // that means we removed all confirmed messages and have to leave the loop to stop removing packets
-            logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA remove confirmed", "last confirmed packet removed");
+        if ((int32_t)(con->cs_r - sequence_number) < 0) {
+            // this and all following messages are not confirmed yet
             break;
         }
+
+        logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA remove confirmed", "removing packet with sn = %lu",
+                   (long unsigned int)sequence_number);
+
+        fifo_pop(con->fifo_retransmission);
+        freeRastaByteArray(elem);
+        rfree(elem);
     }
 
     // sending is now possible again (space in the retransmission queue is available), so we should trigger it

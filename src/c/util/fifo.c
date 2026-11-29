@@ -34,6 +34,13 @@ void *fifo_pop(fifo_t *fifo) {
     return res;
 }
 
+void *fifo_peek(fifo_t *fifo) {
+    if (fifo->size > 0 && fifo->head != NULL) {
+        return fifo->head->data;
+    }
+    return NULL;
+}
+
 int fifo_push(fifo_t *fifo, void *element) {
     if (element == NULL) {
         return 0;

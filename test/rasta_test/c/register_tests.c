@@ -3,8 +3,8 @@
 
 // INCLUDE TESTS
 #include "blake2_test.h"
-#include "conformance_test.h"
 #include "config_test.h"
+#include "conformance_test.h"
 #include "dictionary_test.h"
 #include "fifo_test.h"
 #include "opaque_test.h"
@@ -93,6 +93,8 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_sn_range_overflow", test_conformance_sn_range_overflow);
     CU_add_test(pSuiteRasta, "test_conformance_cs_overflow", test_conformance_cs_overflow);
     CU_add_test(pSuiteRasta, "test_conformance_cts_overflow", test_conformance_cts_overflow);
+    CU_add_test(pSuiteRasta, "test_conformance_remove_confirmed_keeps_unconfirmed", test_conformance_remove_confirmed_keeps_unconfirmed);
+    CU_add_test(pSuiteRasta, "test_conformance_remove_confirmed_overflow", test_conformance_remove_confirmed_overflow);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

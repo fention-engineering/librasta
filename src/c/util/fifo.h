@@ -58,6 +58,13 @@ void fifo_destroy(fifo_t **fifo);
 void *fifo_pop(fifo_t *fifo);
 
 /**
+ * Returns the first (oldest) element of the FIFO without removing it.
+ * @param fifo the FIFO
+ * @return the first element or NULL if the FIFO is empty
+ */
+void *fifo_peek(fifo_t *fifo);
+
+/**
  * Adds an element to the end of the FIFO. If the FIFO is full, nothing is done.
  * @param fifo the FIFO to use
  * @param element the data to insert

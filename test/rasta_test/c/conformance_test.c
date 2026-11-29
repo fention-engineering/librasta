@@ -172,3 +172,55 @@ void test_conformance_cts_overflow() {
     freeRastaByteArray(&hb.checksum);
     fixture_teardown();
 }
+
+static void push_data_to_retransmission_queue(uint32_t sequence_number) {
+    struct RastaMessageData app_messages;
+    allocateRastaMessageData(&app_messages, 1);
+    allocateRastaByteArray(&app_messages.data_array[0], 1);
+    app_messages.data_array[0].bytes[0] = 0x42;
+
+    struct RastaPacket data = createDataMessage(REMOTE_ID, LOCAL_ID, sequence_number, 0, 0, 0, app_messages, &f.hashing_context);
+    struct RastaByteArray bytes = rastaModuleToBytes(&data, &f.hashing_context);
+    struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
+    *to_fifo = bytes;
+    fifo_push(f.con.fifo_retransmission, to_fifo);
+
+    freeRastaByteArray(&data.data);
+    freeRastaByteArray(&data.checksum);
+    freeRastaMessageData(&app_messages);
+}
+
+void test_conformance_remove_confirmed_keeps_unconfirmed() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+
+    // 5.5.11: Data(10), HB(11), Data(12) were sent; the remote confirms the heartbeat
+    push_data_to_retransmission_queue(10);
+    push_data_to_retransmission_queue(12);
+    f.con.cs_r = 11;
+
+    sr_remove_confirmed_messages(&f.con);
+
+    CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_retransmission));
+    struct RastaByteArray *remaining = fifo_peek(f.con.fifo_retransmission);
+    CU_ASSERT_EQUAL(12, leLongToHost(&remaining->bytes[12]));
+
+    fixture_teardown();
+}
+
+void test_conformance_remove_confirmed_overflow() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+
+    push_data_to_retransmission_queue(0xFFFFFFFE);
+    push_data_to_retransmission_queue(0xFFFFFFFF);
+    push_data_to_retransmission_queue(0);
+    push_data_to_retransmission_queue(1);
+    f.con.cs_r = 0;
+
+    sr_remove_confirmed_messages(&f.con);
+
+    CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_retransmission));
+    struct RastaByteArray *remaining = fifo_peek(f.con.fifo_retransmission);
+    CU_ASSERT_EQUAL(1, leLongToHost(&remaining->bytes[12]));
+
+    fixture_teardown();
+}
