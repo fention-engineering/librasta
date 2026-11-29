@@ -43,3 +43,4 @@ void test_conformance_invalid_connresp_is_discarded();
 void test_conformance_error_counters();
 void test_conformance_error_counters_kept_on_close();
 void test_conformance_discreq_confirms_triggering_message();
+void test_conformance_client_version_check();

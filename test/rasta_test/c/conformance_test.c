@@ -1027,3 +1027,34 @@ void test_conformance_discreq_confirms_triggering_message() {
 
     fixture_teardown();
 }
+
+static void client_receives_connresp_with_version(const char *version) {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_START);
+    f.con.sn_t = 101;
+    f.con.cts_r = cur_timestamp();
+    f.con.timeout_event.enabled = 1;
+    // only the own version is configured as accepted
+    char accepted[1][5] = {"0303"};
+    f.info.accepted_versions = accepted;
+    f.info.accepted_version_count = 1;
+    feed(createConnectionResponse(LOCAL_ID, REMOTE_ID, 1000, 100, 0, 0, 20, (const unsigned char *)version, &f.hashing_context));
+    f.info.accepted_versions = NULL;
+}
+
+void test_conformance_client_version_check() {
+    struct RastaPacket sent;
+
+    // 5.5.8 b): a server with a higher version decided to accept the connection -> the client sends a HB
+    client_receives_connresp_with_version("0304");
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_HB, sent.type);
+    free_packet(&sent);
+    fixture_teardown();
+
+    // 5.5.8 c): a server with a lower version, the client decides (not accepted here) -> DiscReq(6)
+    client_receives_connresp_with_version("0302");
+    assert_sent_discreq(RASTA_DISC_REASON_INCOMPATIBLEVERSION);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    fixture_teardown();
+}

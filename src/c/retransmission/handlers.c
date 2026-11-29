@@ -441,8 +441,11 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
 
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Client has version %.4s", connectionData.version);
 
-        if (compare_version(&RASTA_VERSION, &connectionData.version) == 0 ||
-            compare_version(&RASTA_VERSION, &connectionData.version) == -1 ||
+        // 5.5.8: if both versions are equal, the communication is allowed. If they differ, the partner with the
+        // higher version decides: a server with a lower version answers with a ConnResp and the client decides
+        // (c), a server with a higher version decides itself (b). compare_version() returns a value < 0 if the
+        // local version is lower.
+        if (compare_version(&RASTA_VERSION, &connectionData.version) <= 0 ||
             version_accepted(connection->config, &connectionData.version)) {
 
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Version accepted");
@@ -513,7 +516,10 @@ void handle_conresp(struct rasta_connection *connection, struct RastaPacket *rec
 
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Client has version %s", connectionData.version);
 
-            if (version_accepted(connection->config, &connectionData.version)) {
+            // 5.5.8: the client accepts a ConnResp with the same or a higher protocol version (the server with the
+            // higher version has decided to accept the connection, b). For a lower version the client decides (c).
+            if (compare_version(&RASTA_VERSION, &connectionData.version) <= 0 ||
+                version_accepted(connection->config, &connectionData.version)) {
 
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Version accepted");
 

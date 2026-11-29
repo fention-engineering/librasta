@@ -47,8 +47,8 @@ uint32_t bytesToLong2(const unsigned char v[4]) {
  * @param local_version the local version
  * @param remote_version the remote version
  * @return  0 if local_version == remote_version
- *         -1 if local_version < remote_version
- *          1 if local_version > remote_version
+ *         a value < 0 if local_version < remote_version
+ *         a value > 0 if local_version > remote_version
  */
 int compare_version(char (*local_version)[5], char (*remote_version)[5]) {
     return strncmp(*local_version, *remote_version, 4);

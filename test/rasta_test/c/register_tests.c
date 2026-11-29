@@ -132,6 +132,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_error_counters", test_conformance_error_counters);
     CU_add_test(pSuiteRasta, "test_conformance_error_counters_kept_on_close", test_conformance_error_counters_kept_on_close);
     CU_add_test(pSuiteRasta, "test_conformance_discreq_confirms_triggering_message", test_conformance_discreq_confirms_triggering_message);
+    CU_add_test(pSuiteRasta, "test_conformance_client_version_check", test_conformance_client_version_check);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE
