@@ -249,6 +249,12 @@ int handle_retrresp(struct rasta_connection *connection, struct RastaPacket *rec
 int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
     int result = 0;
 
+    if (connection->current_state == RASTA_CONNECTION_START) {
+        // 5.6.2: RetrData is not expected in state Start (regardless of SNinSeq) -> DiscReq(2)
+        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        return 0;
+    }
+
     if (sr_sn_in_seq(connection, receivedPacket)) {
 
         if (connection->current_state == RASTA_CONNECTION_UP) {

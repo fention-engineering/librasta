@@ -467,3 +467,21 @@ void test_conformance_data_in_retrrun_is_delivered() {
 
     fixture_teardown();
 }
+
+void test_conformance_retrdata_in_start() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 18;
+
+    // Table 18: RetrData in Start -> DiscReq(2) -> Closed
+    struct RastaPacket retrdata = create_data(10, 19, 0, 0, 0x42);
+    retrdata.type = RASTA_TYPE_RETRDATA;
+    feed(retrdata);
+
+    assert_sent_discreq(RASTA_DISC_REASON_UNEXPECTEDTYPE);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    CU_ASSERT_EQUAL(0, fifo_get_size(f.con.fifo_receive));
+
+    fixture_teardown();
+}
