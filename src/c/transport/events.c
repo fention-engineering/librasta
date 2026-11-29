@@ -230,22 +230,29 @@ int data_send_event(void *carry_data, int fd) {
                        "Sending %d application messages from queue",
                        send_backlog_size);
 
+            // 5.5.6.2: with packetizing, the confirmed timestamp refers to the oldest application message
+            uint32_t confirmed_timestamp = 0;
+
             for (unsigned int i = 0; i < send_backlog_size; i++) {
 
-                struct RastaByteArray *elem;
+                struct rasta_queued_message *elem;
                 elem = fifo_pop(con->fifo_send);
                 logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA send handler",
                            "Adding application message to data packet");
 
-                allocateRastaByteArray(&msg, elem->length);
-                msg.bytes = rmemcpy(msg.bytes, elem->bytes, elem->length);
-                freeRastaByteArray(elem);
+                if (i == 0) {
+                    confirmed_timestamp = elem->confirmed_timestamp;
+                }
+
+                allocateRastaByteArray(&msg, elem->message.length);
+                msg.bytes = rmemcpy(msg.bytes, elem->message.bytes, elem->message.length);
+                freeRastaByteArray(&elem->message);
                 rfree(elem);
                 app_messages.data_array[i] = msg;
             }
 
             struct RastaPacket data = createDataMessage(con->remote_id, con->my_id, con->sn_t,
-                                                        con->cs_t, cur_timestamp(), con->ts_r,
+                                                        con->cs_t, cur_timestamp(), confirmed_timestamp,
                                                         app_messages, h->hashing_context);
 
             struct RastaByteArray packet = rastaModuleToBytes(&data, h->hashing_context);

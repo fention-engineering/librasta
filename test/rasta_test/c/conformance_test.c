@@ -24,6 +24,7 @@ static struct {
     rasta_transport_channel transport;
     rasta_connection con;
     rasta_hashing_context_t hashing_context;
+    struct rasta_handle handle;
     fifo_t *sent;
 } f;
 
@@ -87,6 +88,27 @@ static void fixture_setup(rasta_role role, rasta_sr_state state) {
     f.con.config = &f.info;
     f.con.logger = &f.logger;
     f.con.hb_locked = 0;
+
+    f.handle.config = &f.info;
+    f.handle.logger = &f.logger;
+    f.handle.rasta_connection = &f.con;
+
+    f.con.send_handle.config = &f.info.sending;
+    f.con.send_handle.logger = &f.logger;
+    f.con.send_handle.mux = &f.mux;
+    f.con.send_handle.hashing_context = &f.hashing_context;
+    f.con.send_handle.connection = &f.con;
+}
+
+// Hands an application message over to the safety and retransmission layer (SendData service)
+static int send_app_message(unsigned char payload) {
+    struct RastaMessageData app_messages;
+    allocateRastaMessageData(&app_messages, 1);
+    allocateRastaByteArray(&app_messages.data_array[0], 1);
+    app_messages.data_array[0].bytes[0] = payload;
+    int result = sr_send(&f.handle, &f.con, app_messages);
+    freeRastaMessageData(&app_messages);
+    return result;
 }
 
 // Feeds a packet into the safety and retransmission layer as if it had passed the redundancy layer
@@ -136,7 +158,12 @@ static void free_byte_array_fifo(fifo_t **fifo) {
 static void fixture_teardown() {
     free_byte_array_fifo(&f.sent);
     free_byte_array_fifo(&f.con.fifo_retransmission);
-    free_byte_array_fifo(&f.con.fifo_send);
+    struct rasta_queued_message *queued;
+    while ((queued = fifo_pop(f.con.fifo_send)) != NULL) {
+        freeRastaByteArray(&queued->message);
+        rfree(queued);
+    }
+    fifo_destroy(&f.con.fifo_send);
     free_byte_array_fifo(&f.con.fifo_receive);
     freeRastaByteArray(&f.channel.hashing_context.key);
     freeRastaByteArray(&f.hashing_context.key);
@@ -625,6 +652,33 @@ void test_conformance_retrreq_in_start() {
 
     assert_sent_discreq(RASTA_DISC_REASON_UNEXPECTEDTYPE);
     CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}
+
+void test_conformance_data_cts_is_taken_at_senddata() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.info.sending.max_packet = 2;
+    f.con.sn_t = 20;
+    f.con.cs_r = 19;
+
+    // 5.5.6.2: the CTS is set when the data is taken over from the upper layer.
+    // With packetizing, the CTS refers to the oldest application message.
+    f.con.ts_r = 100;
+    CU_ASSERT_EQUAL(0, send_app_message(0x01));
+    f.con.ts_r = 200;
+    CU_ASSERT_EQUAL(0, send_app_message(0x02));
+
+    data_send_event(&f.con.send_handle, -1);
+
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DATA, sent.type);
+    CU_ASSERT_EQUAL(100, sent.confirmed_timestamp);
+    struct RastaMessageData messages = extractMessageData(&sent);
+    CU_ASSERT_EQUAL(2, messages.count);
+    freeRastaMessageData(&messages);
+    free_packet(&sent);
 
     fixture_teardown();
 }

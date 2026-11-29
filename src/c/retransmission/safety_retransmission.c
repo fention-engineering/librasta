@@ -428,10 +428,12 @@ int sr_send(struct rasta_handle *h, struct rasta_connection *con, struct RastaMe
             struct RastaByteArray msg;
             msg = app_messages.data_array[i];
 
-            // push into queue
-            struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
-            allocateRastaByteArray(to_fifo, msg.length);
-            rmemcpy(to_fifo->bytes, msg.bytes, msg.length);
+            // push into queue. 5.5.6.2: the CTS of a Data message is set when the data is taken over from the
+            // upper layer, so that the waiting time in the send queue is part of the supervised time.
+            struct rasta_queued_message *to_fifo = rmalloc(sizeof(struct rasta_queued_message));
+            allocateRastaByteArray(&to_fifo->message, msg.length);
+            rmemcpy(to_fifo->message.bytes, msg.bytes, msg.length);
+            to_fifo->confirmed_timestamp = con->ts_r;
 
             if (fifo_full(con->fifo_send)) {
                 // Flush, send queued messages now
@@ -440,6 +442,8 @@ int sr_send(struct rasta_handle *h, struct rasta_connection *con, struct RastaMe
 
             if (!fifo_push(con->fifo_send, to_fifo)) {
                 logger_log(h->logger, LOG_LEVEL_INFO, "RaSTA send", "could not insert message into send queue");
+                freeRastaByteArray(&to_fifo->message);
+                rfree(to_fifo);
                 return -1;
             } else {
                 // Enable timed sending

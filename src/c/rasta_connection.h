@@ -115,6 +115,22 @@ struct diagnostic_interval {
 /**
  * The data that is passed to most timed events.
  */
+/**
+ * an application message waiting in the send queue
+ */
+struct rasta_queued_message {
+    /**
+     * the application message
+     */
+    struct RastaByteArray message;
+
+    /**
+     * the confirmed timestamp (TS_R) at the time the application message was handed over by the
+     * SendData service (5.5.6.2)
+     */
+    uint32_t confirmed_timestamp;
+};
+
 struct timed_event_data {
     void *handle;
     struct rasta_connection *connection;
@@ -155,7 +171,7 @@ typedef struct rasta_connection {
     rasta_sr_state current_state;
 
     /**
-     * the name of the sending message queue
+     * queue of application messages (struct rasta_queued_message) that have not been sent yet
      */
     fifo_t *fifo_send;
 

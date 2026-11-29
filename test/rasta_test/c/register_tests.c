@@ -114,6 +114,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_retrreq_in_seq_in_retrrun", test_conformance_retrreq_in_seq_in_retrrun);
     CU_add_test(pSuiteRasta, "test_conformance_retrreq_data_not_available", test_conformance_retrreq_data_not_available);
     CU_add_test(pSuiteRasta, "test_conformance_retrreq_in_start", test_conformance_retrreq_in_start);
+    CU_add_test(pSuiteRasta, "test_conformance_data_cts_is_taken_at_senddata", test_conformance_data_cts_is_taken_at_senddata);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

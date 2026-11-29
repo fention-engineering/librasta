@@ -184,12 +184,21 @@ static void destroy_byte_array_fifo(fifo_t **fifo) {
     fifo_destroy(fifo);
 }
 
+static void destroy_send_fifo(fifo_t **fifo) {
+    struct rasta_queued_message *elem;
+    while ((elem = fifo_pop(*fifo))) {
+        freeRastaByteArray(&elem->message);
+        rfree(elem);
+    }
+    fifo_destroy(fifo);
+}
+
 void rasta_cleanup(rasta *user_configuration) {
     sr_cleanup(&user_configuration->h);
 
-    // All three queues hold allocated byte arrays
+    // The retransmission and receive queues hold allocated byte arrays, the send queue holds queued messages
     destroy_byte_array_fifo(&user_configuration->h.rasta_connection->fifo_retransmission);
-    destroy_byte_array_fifo(&user_configuration->h.rasta_connection->fifo_send);
+    destroy_send_fifo(&user_configuration->h.rasta_connection->fifo_send);
     destroy_byte_array_fifo(&user_configuration->h.rasta_connection->fifo_receive);
 
     rfree(user_configuration->h.rasta_connection);
