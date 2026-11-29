@@ -433,13 +433,6 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
 
         connection->current_state = RASTA_CONNECTION_DOWN;
 
-        // check received packet (5.5.2)
-        if (!sr_check_packet(connection, connection->logger, &connection->config->sending, receivedPacket, "RaSTA HANDLE: ConnectionRequest")) {
-            logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Packet is not valid");
-            sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
-            return;
-        }
-
         // received packet is a ConReq -> check version
         struct RastaConnectionData connectionData = extractRastaConnectionData(receivedPacket);
 
@@ -504,12 +497,6 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
 void handle_conresp(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
 
     logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Received ConnectionResponse from %d", receivedPacket->sender_id);
-
-    logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Checking packet..");
-    if (!sr_check_packet(connection, connection->logger, &connection->config->sending, receivedPacket, "RaSTA HANDLE: ConnectionResponse")) {
-        sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
-        return;
-    }
 
     if (connection->current_state == RASTA_CONNECTION_START) {
         if (connection->role == RASTA_ROLE_CLIENT) {

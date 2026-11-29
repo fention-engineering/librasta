@@ -275,30 +275,6 @@ int sr_message_authentic(struct rasta_connection *con, struct RastaPacket *packe
     return (packet->sender_id == con->remote_id && packet->receiver_id == con->my_id);
 }
 
-int sr_check_packet(struct rasta_connection *con, struct logger_t *logger, rasta_config_sending *cfg, struct RastaPacket *receivedPacket, char *location) {
-    // check received packet (5.5.2)
-    if (!(receivedPacket->checksum_correct &&
-          sr_message_authentic(con, receivedPacket) &&
-          sr_sn_range_valid(con, cfg, receivedPacket) &&
-          sr_cs_valid(con, receivedPacket) &&
-          sr_sn_in_seq(con, receivedPacket) &&
-          sr_cts_in_seq(con, cfg, receivedPacket))) {
-        // something is invalid -> connection failure
-        logger_log(logger, LOG_LEVEL_INFO, location, "received packet invalid");
-
-        logger_log(logger, LOG_LEVEL_DEBUG, location, "checksum = %d", receivedPacket->checksum_correct);
-        logger_log(logger, LOG_LEVEL_DEBUG, location, "authentic = %d", sr_message_authentic(con, receivedPacket));
-        logger_log(logger, LOG_LEVEL_DEBUG, location, "sn_range_valid = %d", sr_sn_range_valid(con, cfg, receivedPacket));
-        logger_log(logger, LOG_LEVEL_DEBUG, location, "cs_valid = %d", sr_cs_valid(con, receivedPacket));
-        logger_log(logger, LOG_LEVEL_DEBUG, location, "sn_in_seq = %d", sr_sn_in_seq(con, receivedPacket));
-        logger_log(logger, LOG_LEVEL_DEBUG, location, "cts_in_seq = %d", sr_cts_in_seq(con, cfg, receivedPacket));
-
-        return 0;
-    }
-
-    return 1;
-}
-
 void sr_reset_connection(struct rasta_connection *connection) {
     connection->current_state = RASTA_CONNECTION_CLOSED;
     connection->connected_recv_buffer_size = -1;
@@ -671,37 +647,17 @@ bool sr_rekeying_skipped(struct rasta_connection *connection, struct RastaConfig
 #endif
 
 int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
+    if (con == NULL) {
+        // received packet from unknown source
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        return 0;
+    }
+
     logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA RECEIVE", "Received packet %d from %d to %d %u", receivedPacket->type, receivedPacket->sender_id, receivedPacket->receiver_id, receivedPacket->length);
 
-    // new client request
-    if (receivedPacket->type == RASTA_TYPE_CONNREQ) {
-        handle_conreq(con, receivedPacket);
-
-        freeRastaByteArray(&receivedPacket->data);
-        freeRastaByteArray(&receivedPacket->checksum);
-        return 0;
-    }
-
-    if (con == NULL) {
-        logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA RECEIVE", "Received packet (%d) from unknown source %d", receivedPacket->type, receivedPacket->sender_id);
-        // received packet from unknown source
-        // TODO: can these packets be ignored?
-
-        freeRastaByteArray(&receivedPacket->data);
-        freeRastaByteArray(&receivedPacket->checksum);
-        return 0;
-    }
-
-    // handle response
-    if (receivedPacket->type == RASTA_TYPE_CONNRESP) {
-        handle_conresp(con, receivedPacket);
-
-        freeRastaByteArray(&receivedPacket->data);
-        freeRastaByteArray(&receivedPacket->checksum);
-        // Break from processing (i.e. sr_connect)
-        return 1;
-    }
-
+    // 5.5.2: every received message (including ConnReq and ConnResp) is checked in the given order. A message that
+    // fails a check is discarded and the corresponding error counter is increased.
     logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA RECEIVE", "Checking packet ...");
 
     // check message checksum
@@ -750,14 +706,6 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
         return 0;
     }
 
-    if (sr_rekeying_skipped(con, &con->config->kex)) {
-        logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA KEX", "Did not receive key exchange request for rekeying in time at %" PRIu64 " - disconnecting!", get_current_time_ms());
-        sr_close_connection(con, RASTA_DISC_REASON_TIMEOUT, 0);
-        freeRastaByteArray(&receivedPacket->data);
-        freeRastaByteArray(&receivedPacket->checksum);
-        return 0;
-    }
-
     // The timer T_i may have expired while the event loop was busy. In that case the timely transmission
     // is not guaranteed anymore (5.5.6.2) and the expiry has to be handled before the message is processed.
     if ((con->current_state == RASTA_CONNECTION_START || con->current_state == RASTA_CONNECTION_UP ||
@@ -766,6 +714,32 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
         freeRastaByteArray(&receivedPacket->data);
         freeRastaByteArray(&receivedPacket->checksum);
         return sr_handle_ti_expired(con);
+    }
+
+    if (receivedPacket->type == RASTA_TYPE_CONNREQ) {
+        // new client request
+        handle_conreq(con, receivedPacket);
+
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        return 0;
+    }
+
+    if (receivedPacket->type == RASTA_TYPE_CONNRESP) {
+        handle_conresp(con, receivedPacket);
+
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        // Break from processing (i.e. sr_connect) if the handshake has been completed or failed
+        return con->current_state != RASTA_CONNECTION_START;
+    }
+
+    if (sr_rekeying_skipped(con, &con->config->kex)) {
+        logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA KEX", "Did not receive key exchange request for rekeying in time at %" PRIu64 " - disconnecting!", get_current_time_ms());
+        sr_close_connection(con, RASTA_DISC_REASON_TIMEOUT, 0);
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        return 0;
     }
 
     const int result = handle_received_packet(con, receivedPacket);

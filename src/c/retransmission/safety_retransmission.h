@@ -130,11 +130,6 @@ int sr_cs_valid(struct rasta_connection *con, struct RastaPacket *packet);
  */
 int sr_message_authentic(struct rasta_connection *con, struct RastaPacket *packet);
 
-/**
- * checks if the received packet is valid
- */
-int sr_check_packet(struct rasta_connection *con, struct logger_t *logger, rasta_config_sending *cfg, struct RastaPacket *receivedPacket, char *location);
-
 // Diagnostics
 void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_config_sending *cfg);
 void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacket *receivedPacket, rasta_config_sending *cfg);

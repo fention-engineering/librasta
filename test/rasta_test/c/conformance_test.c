@@ -929,3 +929,45 @@ void test_conformance_connect_when_not_closed() {
 
     fixture_teardown();
 }
+
+void test_conformance_corrupt_conreq_is_discarded() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_UP);
+    struct RastaPacket sent;
+
+    // 5.5.2 step 1: a ConnReq with an incorrect safety code is discarded, it does not close the connection
+    struct RastaPacket conreq = createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 0, 20, (unsigned char *)"0303", &f.hashing_context);
+    conreq.checksum_correct = 0;
+    sr_receive(&f.con, &conreq);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+    CU_ASSERT_EQUAL(1, f.con.errors.safety);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // 5.5.2 step 2: a ConnReq with an unexpected sender is discarded
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID + 1, 500, 0, 20, (unsigned char *)"0303", &f.hashing_context));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+    CU_ASSERT_EQUAL(1, f.con.errors.address);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // a valid ConnReq in Up leads to DiscReq(2) (Table 18)
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 0, 20, (unsigned char *)"0303", &f.hashing_context));
+    assert_sent_discreq(RASTA_DISC_REASON_UNEXPECTEDTYPE);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}
+
+void test_conformance_invalid_connresp_is_discarded() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_START);
+    f.con.sn_t = 101;
+    f.con.cts_r = cur_timestamp();
+    f.con.timeout_event.enabled = 1;
+    struct RastaPacket sent;
+
+    // 5.5.2 step 4 / Table 13: CS_PDU of a ConnResp has to be SN_T - 1, otherwise the message is discarded
+    feed(createConnectionResponse(LOCAL_ID, REMOTE_ID, 1000, 99, 0, 0, 20, (unsigned char *)"0303", &f.hashing_context));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_START, f.con.current_state);
+    CU_ASSERT_EQUAL(1, f.con.errors.cs);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    fixture_teardown();
+}

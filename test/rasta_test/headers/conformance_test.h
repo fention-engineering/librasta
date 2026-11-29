@@ -38,3 +38,5 @@ void test_conformance_ti_expires_in_start();
 void test_conformance_send_data_in_retransmission_states();
 void test_conformance_send_data_in_start();
 void test_conformance_connect_when_not_closed();
+void test_conformance_corrupt_conreq_is_discarded();
+void test_conformance_invalid_connresp_is_discarded();
