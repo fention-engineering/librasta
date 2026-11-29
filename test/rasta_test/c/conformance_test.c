@@ -8,6 +8,7 @@
 #include "../../../src/c/transport/events.h"
 #include "../../../src/c/transport/transport.h"
 #include "../../../src/c/util/rmemory.h"
+#include <rasta/rasta.h>
 
 #define LOCAL_ID 0xA
 #define REMOTE_ID 0x1
@@ -1422,6 +1423,44 @@ void test_conformance_notifications() {
     CU_ASSERT_EQUAL(1, notified.disconnection_requests);
     CU_ASSERT_EQUAL(42, notified.detail);
     CU_ASSERT_EQUAL(RASTA_STATE_CLOSED, notified.last_state);
+
+    fixture_teardown();
+}
+
+void test_conformance_services() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_t = 20;
+    f.con.cs_r = 19;
+    struct RastaPacket sent;
+
+    // 5.2.1 ConnectionStateRequest: state, buffer utilization and receive buffer size of the partner
+    CU_ASSERT_EQUAL(0, send_app_message(0x01));
+    CU_ASSERT_EQUAL(0, send_app_message(0x02));
+    struct rasta_notification_result state = rasta_get_connection_state(&f.con);
+    CU_ASSERT_EQUAL(RASTA_STATE_UP, state.state);
+    CU_ASSERT_EQUAL(2, state.buffer_used);
+    CU_ASSERT_EQUAL(f.info.sending.send_max, state.remote_receive_buffer_size);
+    CU_ASSERT_EQUAL(LOCAL_ID, state.sender_id);
+    CU_ASSERT_EQUAL(REMOTE_ID, state.receiver_id);
+
+    // 5.2.1 SendData with PacketizingIndicator: no further data -> the queued messages are sent immediately
+    sr_flush_send_queue(&f.con);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DATA, sent.type);
+    free_packet(&sent);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DATA, sent.type);
+    free_packet(&sent);
+    CU_ASSERT_EQUAL(0, sr_send_queue_item_count(&f.con));
+
+    // 5.2.1 CloseConnection with detailedReason, which is entered in the DiscReq (5.4.6)
+    sr_disconnect(&f.con, 1234);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DISCREQ, sent.type);
+    struct RastaDisconnectionData data = extractRastaDisconnectionData(&sent);
+    CU_ASSERT_EQUAL(RASTA_DISC_REASON_USERREQUEST, data.reason);
+    CU_ASSERT_EQUAL(1234, data.details);
+    free_packet(&sent);
 
     fixture_teardown();
 }

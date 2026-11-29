@@ -85,7 +85,14 @@ struct rasta_connection *sr_connect(struct rasta_handle *h);
  * This should not be called from outside the library - use rasta_disconnect() instead!
  * @param con the connection that should be disconnected
  */
-void sr_disconnect(struct rasta_connection *con);
+void sr_disconnect(struct rasta_connection *con, unsigned short detailed_reason);
+
+/**
+ * sends the application messages waiting in the send queue as far as the flow control allows (5.5.10: the
+ * application indicated that it does not want to send further data for now)
+ * @param con the connection
+ */
+void sr_flush_send_queue(struct rasta_connection *con);
 
 /**
  * Cleanup a connection after a disconnect and free assigned ressources.

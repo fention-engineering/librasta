@@ -172,6 +172,23 @@ int rasta_recv(rasta *user_configuration, rasta_connection *connection, void *bu
     return received_len;
 }
 
+int rasta_send_packetized(rasta *user_configuration, rasta_connection *connection, void *buf, size_t len, bool more_data) {
+    int result = rasta_send(user_configuration, connection, buf, len);
+    if (result == 0 && !more_data) {
+        // 5.5.10: no further data will follow, so the queued application messages are sent without waiting
+        sr_flush_send_queue(connection);
+    }
+    return result;
+}
+
+void rasta_disconnect_with_reason(rasta_connection *connection, unsigned short detailed_reason) {
+    sr_disconnect(connection, detailed_reason);
+}
+
+struct rasta_notification_result rasta_get_connection_state(rasta_connection *connection) {
+    return sr_create_notification_result(NULL, connection);
+}
+
 int rasta_send(rasta *user_configuration, rasta_connection *connection, void *buf, size_t len) {
     struct RastaMessageData messageData1;
     allocateRastaMessageData(&messageData1, 1);
@@ -190,7 +207,7 @@ void rasta_set_notifications(rasta *r, const struct rasta_notification_ptr *noti
 }
 
 void rasta_disconnect(rasta_connection *connection) {
-    sr_disconnect(connection);
+    sr_disconnect(connection, 0);
 }
 
 static void destroy_byte_array_fifo(fifo_t **fifo) {

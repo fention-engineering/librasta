@@ -161,6 +161,17 @@ bool sr_receive_buffer_has_space(struct rasta_connection *con, struct RastaPacke
     return con->fifo_receive->max_size - fifo_get_size(con->fifo_receive) >= count;
 }
 
+void sr_flush_send_queue(struct rasta_connection *con) {
+    // send Data messages until the send queue is empty or no further message may be sent (flow control)
+    while (sr_send_queue_item_count(con) > 0) {
+        uint32_t sn_t = con->sn_t;
+        data_send_event(&con->send_handle, -1);
+        if (con->sn_t == sn_t) {
+            break;
+        }
+    }
+}
+
 void sr_send_heartbeat_or_pending_data(struct rasta_connection *con) {
     if (sr_send_queue_item_count(con) > 0) {
         // 5.5.9 rule 2: if data is waiting to be sent, the heartbeat is sent only after this data. Data messages
@@ -641,10 +652,11 @@ struct rasta_connection *sr_connect(struct rasta_handle *h) {
     return connection;
 }
 
-void sr_disconnect(struct rasta_connection *con) {
+void sr_disconnect(struct rasta_connection *con, unsigned short detailed_reason) {
     logger_log(con->logger, LOG_LEVEL_INFO, "RaSTA connection", "disconnected %X", con->remote_id);
 
-    sr_close_connection(con, RASTA_DISC_REASON_USERREQUEST, 0);
+    // 5.2.1 CloseConnection: the detailed reason given by the user is entered in the DiscReq (5.4.6)
+    sr_close_connection(con, RASTA_DISC_REASON_USERREQUEST, detailed_reason);
 
     disable_timed_event(&con->timeout_event);
     disable_timed_event(&con->send_heartbeat_event);
