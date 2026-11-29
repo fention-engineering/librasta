@@ -153,6 +153,13 @@ typedef struct rasta_connection {
     timed_event timeout_event;
     struct timed_event_data timeout_carry_data;
 
+    /**
+     * the event that fires when a message has been stored in the defer queue of the redundancy layer for T_seq
+     * (event deferTmo, 6.6.4.2)
+     */
+    timed_event defer_timeout_event;
+    struct timed_event_data defer_timeout_carry_data;
+
 #ifdef ENABLE_OPAQUE
     /**
      * triggers new key exchange

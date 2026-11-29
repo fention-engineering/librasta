@@ -49,6 +49,8 @@ int red_f_deliverDeferQueue(rasta_connection *con, rasta_redundancy_channel *cha
     }
     logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red deliver deferq", "deferq doesn't contain seq_pdu=%lu",
                (long unsigned int)channel->seq_rx);
+
+    red_schedule_defer_timeout(con, channel);
     return result;
 }
 
@@ -153,6 +155,8 @@ int red_f_receiveData(rasta_connection *con, rasta_redundancy_channel *channel, 
                 if (!deferqueue_add(&channel->defer_q, packet, cur_timestamp())) {
                     logger_log(channel->logger, LOG_LEVEL_INFO, "RaSTA Red receive", "discarded packet because defer queue was full");
                 } else {
+                    // the message is delivered at the latest after T_seq (6.6.1)
+                    red_schedule_defer_timeout(con, channel);
                     return 0;
                 }
             }
@@ -168,11 +172,26 @@ int red_f_receiveData(rasta_connection *con, rasta_redundancy_channel *channel, 
     return 0;
 }
 
-void red_f_deferTmo(rasta_connection *h, rasta_redundancy_channel *channel) {
+void red_schedule_defer_timeout(rasta_connection *con, rasta_redundancy_channel *channel) {
+    if (channel->defer_q.count == 0) {
+        disable_timed_event(&con->defer_timeout_event);
+        return;
+    }
+
+    // the defer queue is sorted by the time of receipt, the first element is the oldest one (6.6.1, T_seq)
+    uint32_t age = (uint32_t)(cur_timestamp() - channel->defer_q.elements[0].received_timestamp);
+    uint32_t t_seq = channel->configuration_parameters.t_seq;
+    uint32_t remaining = age >= t_seq ? 0 : t_seq - age;
+
+    con->defer_timeout_event.interval = (uint64_t)remaining * NS_PER_MS;
+    enable_timed_event(&con->defer_timeout_event);
+}
+
+int red_f_deferTmo(rasta_connection *h, rasta_redundancy_channel *channel) {
     // find smallest seq_pdu in defer queue. All entries lie ahead of SeqRX, so the smallest sequence number
     // is the one with the smallest distance to SeqRX (modulo 2^32, 6.6.4.4.5).
     if (channel->defer_q.count == 0) {
-        return;
+        return 0;
     }
     uint32_t smallest_distance = UINT32_MAX;
     for (unsigned int i = 0; i < channel->defer_q.count; i++) {
@@ -186,5 +205,5 @@ void red_f_deferTmo(rasta_connection *h, rasta_redundancy_channel *channel) {
     channel->seq_rx = channel->seq_rx + smallest_distance;
 
     logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red f_deferTmo", "calling f_deliverDeferQueue");
-    red_f_deliverDeferQueue(h, channel);
+    return red_f_deliverDeferQueue(h, channel);
 }

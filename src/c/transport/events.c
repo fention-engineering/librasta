@@ -170,6 +170,24 @@ int event_connection_expired(void *carry_data, int fd) {
     return 1;
 }
 
+int event_defer_timeout(void *carry_data, int fd) {
+    UNUSED(fd);
+
+    struct timed_event_data *data = carry_data;
+    struct rasta_connection *connection = data->connection;
+    rasta_redundancy_channel *channel = connection->redundancy_channel;
+
+    // 6.6.4.2, Table 24: deferTmo -> f_deferTmo() if the oldest message in the defer queue has been stored for T_seq
+    int result = 0;
+    if (channel->defer_q.count > 0 &&
+        (uint32_t)(cur_timestamp() - channel->defer_q.elements[0].received_timestamp) >= channel->configuration_parameters.t_seq) {
+        result = red_f_deferTmo(connection, channel);
+    }
+
+    red_schedule_defer_timeout(connection, channel);
+    return result;
+}
+
 int heartbeat_send_event(void *carry_data, int fd) {
     UNUSED(fd);
 

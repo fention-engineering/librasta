@@ -53,5 +53,14 @@ int red_f_deliverDeferQueue(rasta_connection *con, rasta_redundancy_channel *cha
  * the f_deferTmo function of the redundancy layer
  * @param h the RaSTA connection that is used
  * @param channel the redundancy channel that is used
+ * @return the result of the safety and retransmission layer for the delivered messages
  */
-void red_f_deferTmo(rasta_connection *h, rasta_redundancy_channel *channel);
+int red_f_deferTmo(rasta_connection *h, rasta_redundancy_channel *channel);
+
+/**
+ * (re)starts the timer for the deferTmo event, so that it fires when the oldest message in the defer queue
+ * has been stored for T_seq, or stops it if the defer queue is empty
+ * @param con the RaSTA connection that is used
+ * @param channel the redundancy channel that is used
+ */
+void red_schedule_defer_timeout(rasta_connection *con, rasta_redundancy_channel *channel);

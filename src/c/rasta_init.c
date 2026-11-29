@@ -49,8 +49,15 @@ void init_connection_events(struct rasta_handle *h, struct rasta_connection *con
     init_connection_timeout_event(&connection->timeout_event, &connection->timeout_carry_data, connection);
     init_send_heartbeat_event(&connection->send_heartbeat_event, &connection->timeout_carry_data, connection);
 
+    memset(&connection->defer_timeout_event, 0, sizeof(timed_event));
+    connection->defer_timeout_event.callback = event_defer_timeout;
+    connection->defer_timeout_event.carry_data = &connection->defer_timeout_carry_data;
+    connection->defer_timeout_carry_data.handle = NULL;
+    connection->defer_timeout_carry_data.connection = connection;
+
     add_timed_event(h->ev_sys, &connection->timeout_event);
     add_timed_event(h->ev_sys, &connection->send_heartbeat_event);
+    add_timed_event(h->ev_sys, &connection->defer_timeout_event);
 #ifdef ENABLE_OPAQUE
     if (connection->role == RASTA_ROLE_CLIENT && h->config->kex.rekeying_interval_ms) {
         init_send_key_exchange_event(&connection->rekeying_event, &connection->rekeying_carry_data, connection);

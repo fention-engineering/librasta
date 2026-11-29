@@ -1066,6 +1066,7 @@ static void red_fixture_setup() {
     f.channel.configuration_parameters = f.info.redundancy;
     f.channel.defer_q = deferqueue_init(f.info.redundancy.n_deferqueue_size);
     f.channel.diagnostics_packet_buffer = deferqueue_init(10 * f.info.redundancy.n_deferqueue_size);
+    f.con.defer_timeout_carry_data.connection = &f.con;
 }
 
 static void red_fixture_teardown() {
@@ -1156,6 +1157,31 @@ void test_conformance_wrong_safety_code_is_detected() {
     // 5.5.2 step 1: the message is discarded and EC_safety is increased
     CU_ASSERT_EQUAL(1, f.con.errors.safety);
     CU_ASSERT_EQUAL(10, f.con.sn_r);
+
+    red_fixture_teardown();
+}
+
+void test_conformance_defer_timeout() {
+    red_fixture_setup();
+    f.channel.seq_rx = 10;
+    f.channel.seq_tx = 5;
+
+    // 6.6.1: a message out of sequence is stored for at most T_seq
+    red_f_receiveData(&f.con, &f.channel, red_packet(12), 0);
+    CU_ASSERT_EQUAL(1, f.channel.defer_q.count);
+    CU_ASSERT_TRUE(f.con.defer_timeout_event.enabled);
+    CU_ASSERT(f.con.defer_timeout_event.interval <= (uint64_t)f.info.redundancy.t_seq * NS_PER_MS);
+
+    // nothing happens before T_seq has elapsed
+    CU_ASSERT_EQUAL(0, event_defer_timeout(&f.con.defer_timeout_carry_data, -1));
+    CU_ASSERT_EQUAL(10, f.channel.seq_rx);
+
+    // 6.6.4.4.5: after T_seq, SeqRX is set to the smallest sequence number in the defer queue and the queue is delivered
+    f.channel.defer_q.elements[0].received_timestamp -= f.info.redundancy.t_seq;
+    event_defer_timeout(&f.con.defer_timeout_carry_data, -1);
+    CU_ASSERT_EQUAL(13, f.channel.seq_rx);
+    CU_ASSERT_EQUAL(0, f.channel.defer_q.count);
+    CU_ASSERT_FALSE(f.con.defer_timeout_event.enabled);
 
     red_fixture_teardown();
 }

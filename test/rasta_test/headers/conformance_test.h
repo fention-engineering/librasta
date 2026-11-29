@@ -47,3 +47,4 @@ void test_conformance_client_version_check();
 void test_conformance_redundancy_sequence_overflow();
 void test_conformance_redundancy_delivers_in_sequence_with_full_defer_queue();
 void test_conformance_wrong_safety_code_is_detected();
+void test_conformance_defer_timeout();

@@ -27,4 +27,9 @@ int data_send_event(void *carry_data, int fd);
 int heartbeat_send_event(void *carry_data, int fd);
 int event_connection_expired(void *carry_data, int fd);
 
+/**
+ * fires when the oldest message in the defer queue of the redundancy layer has been stored for T_seq (deferTmo)
+ */
+int event_defer_timeout(void *carry_data, int fd);
+
 int send_timed_key_exchange(void *arg, int fd);
