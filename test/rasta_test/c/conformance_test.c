@@ -1007,3 +1007,23 @@ void test_conformance_error_counters_kept_on_close() {
 
     fixture_teardown();
 }
+
+void test_conformance_discreq_confirms_triggering_message() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cs_t = 9;
+    f.con.cts_r = cur_timestamp();
+
+    // 5.6.2, category [1]: CS_T = SN_PDU for incoming messages, so the DiscReq confirms the triggering message
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 10, 16, 0, f.con.cts_r - 1, &f.hashing_context));
+
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DISCREQ, sent.type);
+    CU_ASSERT_EQUAL(10, sent.confirmed_sequence_number);
+    free_packet(&sent);
+
+    fixture_teardown();
+}

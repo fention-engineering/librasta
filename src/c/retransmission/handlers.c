@@ -42,6 +42,15 @@ void update_connection_attrs(struct rasta_connection *connection, struct RastaPa
     connection->ts_r = receivedPacket->timestamp;
 }
 
+/**
+ * closes the connection because of a received message (5.6.2, category [1]): CS_T = SN_PDU, so that the
+ * DiscReq confirms the message that triggered the disconnection
+ */
+static void close_on_message(struct rasta_connection *connection, struct RastaPacket *receivedPacket, rasta_disconnect_reason reason) {
+    connection->cs_t = receivedPacket->sequence_number;
+    sr_close_connection(connection, reason, 0);
+}
+
 static bool is_timing_relevant(struct RastaPacket *packet) {
     // 3.1.9: messages of type Data, RetrData and HB are relevant for the timing supervision
     return packet->type == RASTA_TYPE_HB || packet->type == RASTA_TYPE_DATA || packet->type == RASTA_TYPE_RETRDATA;
@@ -61,7 +70,8 @@ int handle_discreq(struct rasta_connection *connection, struct RastaPacket *rece
     logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: DisconnectionRequest", "received DiscReq");
 
     // 5.6.2 requires updating values according to [1] (CS_T = SN_PDU)
-    // But: DiscReq messages are not confirmed and necessarily last. DiscReq message carry relevant CS values.
+    connection->cs_t = receivedPacket->sequence_number;
+    // DiscReq messages are not confirmed and necessarily last. DiscReq message carry relevant CS values.
     connection->cs_r = receivedPacket->confirmed_sequence_number;
     sr_remove_confirmed_messages(connection);
 
@@ -88,7 +98,7 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
     if (sr_sn_in_seq(connection, receivedPacket)) {
         if (connection->current_state == RASTA_CONNECTION_START || connection->current_state == RASTA_CONNECTION_KEX_REQ || connection->current_state == RASTA_CONNECTION_KEX_RESP || connection->current_state == RASTA_CONNECTION_KEX_AUTH) {
             // received data in START or when key exchange still in progress-> disconnect and close
-            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         } else if (connection->current_state == RASTA_CONNECTION_UP) {
             // sn_in_seq == true -> check cts_in_seq
 
@@ -119,7 +129,7 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
                 logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "CTS not in SEQ");
 
                 // send DiscReq and close connection
-                sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
+                close_on_message(connection, receivedPacket, RASTA_DISC_REASON_PROTOCOLERROR);
             }
         } else if (connection->current_state == RASTA_CONNECTION_RETRRUN) {
             if (sr_cts_in_seq(connection, &connection->config->sending, receivedPacket)) {
@@ -146,14 +156,14 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
             } else {
                 logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "retransmission failed, disconnect and close");
                 // retransmission failed, disconnect and close
-                sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
+                close_on_message(connection, receivedPacket, RASTA_DISC_REASON_PROTOCOLERROR);
             }
         }
     } else {
 
         if (connection->current_state == RASTA_CONNECTION_START) {
             // received data in START -> disconnect and close
-            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         } else if (connection->current_state == RASTA_CONNECTION_RETRRUN || connection->current_state == RASTA_CONNECTION_UP) {
             logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "send retransmission request");
             // send RetrReq
@@ -181,7 +191,7 @@ int handle_retrreq(struct rasta_connection *connection, struct RastaPacket *rece
         break;
     case RASTA_CONNECTION_START:
         // 5.6.2: RetrReq is not expected in state Start -> DiscReq(2)
-        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         return 0;
     default:
         // 5.6.2: [2] ignore in Closed and Down
@@ -193,14 +203,14 @@ int handle_retrreq(struct rasta_connection *connection, struct RastaPacket *rece
     if (sn_in_seq && connection->current_state == RASTA_CONNECTION_RETRRUN) {
         // 5.6.2: RetrReq with SNinSeq == true in RetrRun -> DiscReq(2)
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq: got RetrReq packet in RetrRun mode. closing connection.");
-        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         return 0;
     }
 
     if (!sr_unconfirmed_data_available(connection, receivedPacket->confirmed_sequence_number)) {
         // 5.6.2: not all unconfirmed data is available -> DiscReq(7)
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq: requested data is not available anymore. closing connection.");
-        sr_close_connection(connection, RASTA_DISC_REASON_RETRFAILED, 0);
+        close_on_message(connection, receivedPacket, RASTA_DISC_REASON_RETRFAILED);
         return 0;
     }
 
@@ -246,7 +256,7 @@ int handle_retrresp(struct rasta_connection *connection, struct RastaPacket *rec
         update_confirmed_attrs(connection, receivedPacket);
     } else {
         logger_log(connection->logger, LOG_LEVEL_ERROR, "RaSTA receive", "received packet type retr_resp, but not in state retr_req");
-        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
     }
 
     return 0;
@@ -257,7 +267,7 @@ int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *rec
 
     if (connection->current_state == RASTA_CONNECTION_START) {
         // 5.6.2: RetrData is not expected in state Start (regardless of SNinSeq) -> DiscReq(2)
-        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         return 0;
     }
 
@@ -265,11 +275,11 @@ int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *rec
 
         if (connection->current_state == RASTA_CONNECTION_UP) {
             // close connection
-            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         } else if (connection->current_state == RASTA_CONNECTION_RETRRUN) {
             if (!sr_cts_in_seq(connection, &connection->config->sending, receivedPacket)) {
                 // cts not in seq -> close connection
-                sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
+                close_on_message(connection, receivedPacket, RASTA_DISC_REASON_PROTOCOLERROR);
             } else {
                 // cts is in seq -> add data to receive buffer
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "Process RetrData", "CTS in seq, adding messages to buffer");
@@ -294,7 +304,7 @@ int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *rec
                    (long unsigned int)receivedPacket->sequence_number, (long unsigned int)connection->sn_r);
         if (connection->current_state == RASTA_CONNECTION_UP) {
             // close connection
-            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         } else if (connection->current_state == RASTA_CONNECTION_RETRRUN) {
             // send RetrReq
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "Process RetrData", "changing to state RetrReq");
@@ -317,14 +327,14 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
         // 5.6.2: a client does not expect a heartbeat in state START -> DiscReq(2)
         if (connection->role == RASTA_ROLE_CLIENT) {
             logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Heartbeat", "Client received HB in state START");
-            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
             return 0;
         }
 
         // 5.6.2: server and SN not in Seq -> DiscReq(3)
         if (!sr_sn_in_seq(connection, receivedPacket)) {
             logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Heartbeat", "Connection HB SN not in Seq");
-            sr_close_connection(connection, RASTA_DISC_REASON_SEQNERROR, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_SEQNERROR);
             return 0;
         }
 
@@ -359,7 +369,7 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "Heartbeat is invalid");
 
             // sequence number check failed -> disconnect
-            sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_PROTOCOLERROR);
             return 0;
         }
     }
@@ -391,7 +401,7 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
             } else {
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "CTS not in SEQ - send DisconnectionRequest");
                 // 5.6.2: CTSinSeq == false -> DiscReq(8)
-                sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
+                close_on_message(connection, receivedPacket, RASTA_DISC_REASON_PROTOCOLERROR);
             }
         }
     } else {
@@ -479,11 +489,11 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
             freeRastaByteArray(&conresp.checksum);
         } else {
             logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: ConnectionRequest", "Version unacceptable - sending DisconnectionRequest");
-            sr_close_connection(connection, RASTA_DISC_REASON_INCOMPATIBLEVERSION, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_INCOMPATIBLEVERSION);
         }
     } else {
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Connection is in invalid state (%d) send DisconnectionRequest", connection->current_state);
-        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
     }
 }
 
@@ -546,16 +556,16 @@ void handle_conresp(struct rasta_connection *connection, struct RastaPacket *rec
             } else {
                 // version not accepted -> disconnect
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Version not acceptable - send DisonnectionRequest");
-                sr_close_connection(connection, RASTA_DISC_REASON_INCOMPATIBLEVERSION, 0);
+                close_on_message(connection, receivedPacket, RASTA_DISC_REASON_INCOMPATIBLEVERSION);
             }
         } else {
             // Server don't receive conresp
-            sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
 
             logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Server received ConnectionResponse - send Disconnection Request");
         }
     } else if (connection->current_state == RASTA_CONNECTION_RETRREQ || connection->current_state == RASTA_CONNECTION_RETRRUN || connection->current_state == RASTA_CONNECTION_UP) {
-        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionResponse", "Received ConnectionResponse in wrong state - semd DisconnectionRequest");
     }
 }
