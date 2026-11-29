@@ -271,6 +271,29 @@ int sr_cs_valid(struct rasta_connection *con, struct RastaPacket *packet) {
     }
 }
 
+int sr_message_type_defined(struct RastaPacket *packet) {
+    // 5.3.3, Table 2
+    switch (packet->type) {
+    case RASTA_TYPE_CONNREQ:
+    case RASTA_TYPE_CONNRESP:
+    case RASTA_TYPE_RETRREQ:
+    case RASTA_TYPE_RETRRESP:
+    case RASTA_TYPE_DISCREQ:
+    case RASTA_TYPE_HB:
+    case RASTA_TYPE_DATA:
+    case RASTA_TYPE_RETRDATA:
+        return 1;
+#ifdef ENABLE_OPAQUE
+    case RASTA_TYPE_KEX_REQUEST:
+    case RASTA_TYPE_KEX_RESPONSE:
+    case RASTA_TYPE_KEX_AUTHENTICATION:
+        return 1;
+#endif
+    default:
+        return 0;
+    }
+}
+
 int sr_message_authentic(struct rasta_connection *con, struct RastaPacket *packet) {
     return (packet->sender_id == con->remote_id && packet->receiver_id == con->my_id);
 }
@@ -676,6 +699,17 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
         logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received packet invalid sender/receiver");
         // increase address error counter
         con->errors.address++;
+
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        return 0;
+    }
+
+    // 5.5.2 step 3: check message type
+    if (!sr_message_type_defined(receivedPacket)) {
+        logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received packet with undefined type %d", receivedPacket->type);
+        // increase type error counter
+        con->errors.type++;
 
         freeRastaByteArray(&receivedPacket->data);
         freeRastaByteArray(&receivedPacket->checksum);

@@ -29,9 +29,8 @@ int handle_received_packet(struct rasta_connection *connection, struct RastaPack
         return handle_kex_auth(connection, receivedPacket);
 #endif
     default:
+        // unknown message types have already been discarded in sr_receive() (5.5.2 step 3)
         logger_log(connection->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received unexpected packet type %d", receivedPacket->type);
-        // increase type error counter
-        connection->errors.type++;
         break;
     }
     return 0;
@@ -119,9 +118,6 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
             } else {
                 logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "CTS not in SEQ");
 
-                // increase cs error counter
-                connection->errors.cs++;
-
                 // send DiscReq and close connection
                 sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
             }
@@ -159,9 +155,6 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
             // received data in START -> disconnect and close
             sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
         } else if (connection->current_state == RASTA_CONNECTION_RETRRUN || connection->current_state == RASTA_CONNECTION_UP) {
-            // increase SN error counter
-            connection->errors.sn++;
-
             logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: Data", "send retransmission request");
             // send RetrReq
             sendRetransmissionRequest(connection);

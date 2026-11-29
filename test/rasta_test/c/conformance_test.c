@@ -971,3 +971,25 @@ void test_conformance_invalid_connresp_is_discarded() {
 
     fixture_teardown();
 }
+
+void test_conformance_error_counters() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = cur_timestamp();
+
+    // 5.5.2 step 3 is checked before step 4: an undefined type with an implausible SN increases EC_type only
+    struct RastaPacket unknown = createHeartbeat(LOCAL_ID, REMOTE_ID, 5000, 16, 0, f.con.cts_r, &f.hashing_context);
+    unknown.type = (rasta_conn_type)6299;
+    feed(unknown);
+    CU_ASSERT_EQUAL(1, f.con.errors.type);
+    CU_ASSERT_EQUAL(0, f.con.errors.sn);
+
+    // 5.5.5: a message out of sequence (but within the range) is no error, it triggers a retransmission
+    feed(create_data(12, 16, 0, f.con.cts_r, 1));
+    CU_ASSERT_EQUAL(0, f.con.errors.sn);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_RETRREQ, f.con.current_state);
+
+    fixture_teardown();
+}

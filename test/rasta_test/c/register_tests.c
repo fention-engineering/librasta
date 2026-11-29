@@ -129,6 +129,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_connect_when_not_closed", test_conformance_connect_when_not_closed);
     CU_add_test(pSuiteRasta, "test_conformance_corrupt_conreq_is_discarded", test_conformance_corrupt_conreq_is_discarded);
     CU_add_test(pSuiteRasta, "test_conformance_invalid_connresp_is_discarded", test_conformance_invalid_connresp_is_discarded);
+    CU_add_test(pSuiteRasta, "test_conformance_error_counters", test_conformance_error_counters);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

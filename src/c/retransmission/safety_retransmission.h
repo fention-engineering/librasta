@@ -130,6 +130,13 @@ int sr_cs_valid(struct rasta_connection *con, struct RastaPacket *packet);
  */
 int sr_message_authentic(struct rasta_connection *con, struct RastaPacket *packet);
 
+/**
+ * checks if the type of the received packet is defined (5.3.3)
+ * @param packet the received packet
+ * @return 1 if the type is defined, 0 otherwise
+ */
+int sr_message_type_defined(struct RastaPacket *packet);
+
 // Diagnostics
 void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_config_sending *cfg);
 void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacket *receivedPacket, rasta_config_sending *cfg);
