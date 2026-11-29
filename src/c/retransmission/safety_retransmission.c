@@ -108,6 +108,17 @@ void sr_add_app_messages_to_buffer(struct rasta_connection *con, struct RastaPac
     freeRastaMessageData(&received_data);
 }
 
+void sr_send_heartbeat_or_pending_data(struct rasta_connection *con) {
+    if (sr_send_queue_item_count(con) > 0) {
+        // 5.5.9 rule 2: if data is waiting to be sent, the heartbeat is sent only after this data. Data messages
+        // count as heartbeats (5.7.2). A heartbeat must not be generated between the SendData call and sending the
+        // data, as its newer CTS would break the sequence of the confirmed timestamps (5.5.6.2, 5.5.10).
+        data_send_event(&con->send_handle, -1);
+        return;
+    }
+    sendHeartbeat(con, 1);
+}
+
 void sr_store_for_retransmission(struct rasta_connection *con, struct RastaByteArray *packet, uint32_t sequence_number) {
     struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
     allocateRastaByteArray(to_fifo, packet->length);
@@ -391,8 +402,8 @@ void sr_retransmit_data(rasta_connection *connection) {
         freeRastaMessageData(&app_messages);
     }
 
-    // close retransmission with heartbeat
-    sendHeartbeat(connection, 1);
+    // 5.5.11: close the retransmission immediately with a regular Data message or a heartbeat
+    sr_send_heartbeat_or_pending_data(connection);
 }
 
 unsigned int sr_retransmission_queue_item_count(struct rasta_connection *connection) {

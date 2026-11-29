@@ -115,6 +115,8 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_retrreq_data_not_available", test_conformance_retrreq_data_not_available);
     CU_add_test(pSuiteRasta, "test_conformance_retrreq_in_start", test_conformance_retrreq_in_start);
     CU_add_test(pSuiteRasta, "test_conformance_data_cts_is_taken_at_senddata", test_conformance_data_cts_is_taken_at_senddata);
+    CU_add_test(pSuiteRasta, "test_conformance_no_heartbeat_while_data_pending", test_conformance_no_heartbeat_while_data_pending);
+    CU_add_test(pSuiteRasta, "test_conformance_retransmission_completed_with_pending_data", test_conformance_retransmission_completed_with_pending_data);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

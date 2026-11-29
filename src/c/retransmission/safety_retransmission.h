@@ -145,6 +145,12 @@ void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacke
 void sr_restart_ti(struct rasta_connection *con);
 
 /**
+ * sends pending application data, or a heartbeat if no application data is waiting (5.5.9 rule 2)
+ * @param con the connection
+ */
+void sr_send_heartbeat_or_pending_data(struct rasta_connection *con);
+
+/**
  * stores a serialized Data or RetrData message in the retransmission queue (5.5.11)
  * @param con the connection
  * @param packet the serialized message

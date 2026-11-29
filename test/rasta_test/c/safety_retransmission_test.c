@@ -72,6 +72,7 @@ void test_sr_retransmit_data_shouldSendFinalHeartbeat() {
     rasta_connection connection = {0};
     connection.remote_id = SERVER_ID;
     connection.fifo_retransmission = fifo_init(0);
+    connection.fifo_send = fifo_init(1);
     connection.redundancy_channel = &fake_channel;
     connection.config = &info;
     connection.logger = &logger;
@@ -88,6 +89,8 @@ void test_sr_retransmit_data_shouldSendFinalHeartbeat() {
     CU_ASSERT_EQUAL(RASTA_TYPE_HB, leShortToHost(hb_message->bytes + 8 + 2));
 
     fifo_destroy(&connection.fifo_retransmission);
+
+    fifo_destroy(&connection.fifo_send);
 
     freeRastaByteArray(hb_message);
     rfree(hb_message);
@@ -148,6 +151,7 @@ void test_sr_retransmit_data_shouldRetransmitPackage() {
     struct rasta_connection connection = {0};
     connection.remote_id = SERVER_ID;
     connection.fifo_retransmission = fifo_init(1);
+    connection.fifo_send = fifo_init(1);
     connection.redundancy_channel = &fake_channel;
     connection.config = &info;
     connection.logger = &logger;
@@ -201,6 +205,7 @@ void test_sr_retransmit_data_shouldRetransmitPackage() {
     freeRastaByteArray(queued);
     rfree(queued);
     fifo_destroy(&connection.fifo_retransmission);
+    fifo_destroy(&connection.fifo_send);
     fifo_destroy(&test_send_fifo);
 
     freeRastaByteArray(retrdata_message);
@@ -269,6 +274,7 @@ void test_sr_handle_conreq_shouldInitializeSequenceNumberFromConfig() {
     connection.my_id = SERVER_ID;
     connection.remote_id = CLIENT_ID;
     connection.fifo_retransmission = fifo_init(1);
+    connection.fifo_send = fifo_init(1);
     connection.redundancy_channel = &fake_channel;
     connection.config = &info;
     connection.logger = &logger;
@@ -299,6 +305,8 @@ void test_sr_handle_conreq_shouldInitializeSequenceNumberFromConfig() {
     CU_ASSERT_EQUAL(42, leShortToHost(connresp_message->bytes + 8 + 12));
 
     fifo_destroy(&connection.fifo_retransmission);
+
+    fifo_destroy(&connection.fifo_send);
     fifo_destroy(&test_send_fifo);
 
     freeRastaByteArray(connresp_message);

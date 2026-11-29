@@ -682,3 +682,57 @@ void test_conformance_data_cts_is_taken_at_senddata() {
 
     fixture_teardown();
 }
+
+void test_conformance_no_heartbeat_while_data_pending() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_t = 20;
+    f.con.cs_r = 19;
+    f.con.ts_r = 100;
+    CU_ASSERT_EQUAL(0, send_app_message(0x01));
+    f.con.ts_r = 200;
+
+    // T_h expires while data is waiting: the data is sent instead of a heartbeat (5.5.9 rule 2)
+    f.con.heartbeat_handle.logger = &f.logger;
+    struct timed_event_data carry = {.handle = &f.con.heartbeat_handle, .connection = &f.con};
+    heartbeat_send_event(&carry, -1);
+
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DATA, sent.type);
+    CU_ASSERT_EQUAL(100, sent.confirmed_timestamp);
+    free_packet(&sent);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // without pending data, a heartbeat is sent
+    heartbeat_send_event(&carry, -1);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_HB, sent.type);
+    CU_ASSERT_EQUAL(200, sent.confirmed_timestamp);
+    free_packet(&sent);
+
+    fixture_teardown();
+}
+
+void test_conformance_retransmission_completed_with_pending_data() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_t = 20;
+    f.con.cs_r = 18;
+    push_data_with_cts_to_retransmission_queue(19, 50);
+    f.con.ts_r = 100;
+    CU_ASSERT_EQUAL(0, send_app_message(0x01));
+
+    sr_retransmit_data(&f.con);
+
+    // 5.5.11: the retransmission is completed by a regular Data message (instead of a heartbeat with a newer CTS)
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_RETRDATA, sent.type);
+    free_packet(&sent);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DATA, sent.type);
+    CU_ASSERT_EQUAL(100, sent.confirmed_timestamp);
+    free_packet(&sent);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    fixture_teardown();
+}

@@ -185,7 +185,8 @@ int heartbeat_send_event(void *carry_data, int fd) {
 
     // connection is valid, check current state
     if (connection->current_state == RASTA_CONNECTION_UP || connection->current_state == RASTA_CONNECTION_RETRREQ || connection->current_state == RASTA_CONNECTION_RETRRUN) {
-        sendHeartbeat(connection, 0);
+        // 5.5.9 rule 2: pending data is sent first and replaces the heartbeat
+        sr_send_heartbeat_or_pending_data(connection);
 
         logger_log(h->logger, LOG_LEVEL_DEBUG, "RaSTA HEARTBEAT", "Heartbeat sent to %d", connection->remote_id);
     }

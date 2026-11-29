@@ -26,3 +26,5 @@ void test_conformance_retrreq_in_seq_in_retrrun();
 void test_conformance_retrreq_data_not_available();
 void test_conformance_retrreq_in_start();
 void test_conformance_data_cts_is_taken_at_senddata();
+void test_conformance_no_heartbeat_while_data_pending();
+void test_conformance_retransmission_completed_with_pending_data();
