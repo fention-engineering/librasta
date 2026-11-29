@@ -485,3 +485,19 @@ void test_conformance_retrdata_in_start() {
 
     fixture_teardown();
 }
+
+void test_conformance_hb_cts_not_in_seq() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = cur_timestamp();
+
+    // Table 18: HB with SNinSeq == true and CTSinSeq == false in Up -> DiscReq(8) -> Closed
+    feed(createHeartbeat(LOCAL_ID, REMOTE_ID, 10, 16, 0, f.con.cts_r - 1, &f.hashing_context));
+
+    assert_sent_discreq(RASTA_DISC_REASON_PROTOCOLERROR);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}

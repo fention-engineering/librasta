@@ -18,3 +18,4 @@ void test_conformance_hb_out_of_sequence_in_up();
 void test_conformance_hb_out_of_sequence_in_retrrun();
 void test_conformance_data_in_retrrun_is_delivered();
 void test_conformance_retrdata_in_start();
+void test_conformance_hb_cts_not_in_seq();

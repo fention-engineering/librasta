@@ -378,8 +378,8 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
                 }
             } else {
                 logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: Heartbeat", "CTS not in SEQ - send DisconnectionRequest");
-                // close connection
-                sr_close_connection(connection, RASTA_DISC_REASON_TIMEOUT, 0);
+                // 5.6.2: CTSinSeq == false -> DiscReq(8)
+                sr_close_connection(connection, RASTA_DISC_REASON_PROTOCOLERROR, 0);
             }
         }
     } else {
