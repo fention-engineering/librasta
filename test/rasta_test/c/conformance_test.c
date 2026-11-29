@@ -1092,16 +1092,37 @@ void test_conformance_redundancy_sequence_overflow() {
     f.channel.seq_tx = 5;
 
     // 6.3.4: SeqPDU = 0 directly follows SeqRX = 0xFFFFFFFF, so it is stored in the defer queue
-    CU_ASSERT_EQUAL(0, red_f_receiveData(&f.channel, red_packet(0), 0));
+    red_f_receiveData(&f.con, &f.channel, red_packet(0), 0);
     CU_ASSERT_TRUE(deferqueue_contains(&f.channel.defer_q, 0));
 
     // SeqPDU = 0xFFFFFFFE lies before SeqRX and is discarded
-    CU_ASSERT_EQUAL(0, red_f_receiveData(&f.channel, red_packet(0xFFFFFFFE), 0));
-    CU_ASSERT_FALSE(deferqueue_contains(&f.channel.defer_q, 0xFFFFFFFE));
+    red_f_receiveData(&f.con, &f.channel, red_packet(0xFFFFFFFE), 0);
+    CU_ASSERT_EQUAL(0xFFFFFFFF, f.channel.seq_rx);
+    CU_ASSERT_EQUAL(1, f.channel.defer_q.count);
 
-    // the expected SeqPDU = 0xFFFFFFFF is accepted
-    CU_ASSERT_EQUAL(1, red_f_receiveData(&f.channel, red_packet(0xFFFFFFFF), 0));
-    CU_ASSERT_TRUE(deferqueue_contains(&f.channel.defer_q, 0xFFFFFFFF));
+    // the expected SeqPDU = 0xFFFFFFFF is delivered, followed by SeqPDU = 0 from the defer queue
+    red_f_receiveData(&f.con, &f.channel, red_packet(0xFFFFFFFF), 0);
+    CU_ASSERT_EQUAL(1, f.channel.seq_rx);
+    CU_ASSERT_EQUAL(0, f.channel.defer_q.count);
+
+    red_fixture_teardown();
+}
+
+void test_conformance_redundancy_delivers_in_sequence_with_full_defer_queue() {
+    red_fixture_setup();
+    f.channel.seq_rx = 10;
+    f.channel.seq_tx = 5;
+
+    // fill the defer queue (N_deferQueueSize = 2) with messages out of sequence
+    red_f_receiveData(&f.con, &f.channel, red_packet(12), 0);
+    red_f_receiveData(&f.con, &f.channel, red_packet(13), 0);
+    CU_ASSERT_TRUE(deferqueue_isfull(&f.channel.defer_q));
+
+    // Figure 17: the message in sequence is delivered regardless of the defer queue,
+    // which then delivers nothing (11 is missing)
+    red_f_receiveData(&f.con, &f.channel, red_packet(10), 0);
+    CU_ASSERT_EQUAL(11, f.channel.seq_rx);
+    CU_ASSERT_EQUAL(2, f.channel.defer_q.count);
 
     red_fixture_teardown();
 }

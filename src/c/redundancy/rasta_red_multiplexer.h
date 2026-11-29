@@ -106,6 +106,10 @@ void redundancy_mux_listen_channels(redundancy_mux *mux);
 void redundancy_mux_init(redundancy_mux *mux);
 
 // handlers
-int receive_packet(redundancy_mux *mux, rasta_transport_channel *channel, unsigned char *buffer, size_t len);
+/**
+ * processes the redundancy layer PDUs received on a transport channel and delivers them to the connection
+ * @return the result of the safety and retransmission layer (non-zero if the event loop should be left)
+ */
+int receive_packet(rasta_connection *connection, redundancy_mux *mux, rasta_transport_channel *channel, unsigned char *buffer, size_t len);
 void handle_received_data(redundancy_mux *mux, unsigned char *buffer, ssize_t len, struct RastaRedundancyPacket *receivedPacket);
 int handle_closed_transport(rasta_connection *h, rasta_redundancy_channel *channel);

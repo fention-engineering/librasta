@@ -13,10 +13,17 @@
 #include "../util/rmemory.h"
 #include "rasta_redundancy_channel.h"
 
-int _deliver_message_to_upper_layer(rasta_connection *h, rasta_redundancy_channel *channel, struct RastaByteArray message) {
+/**
+ * delivers the carried SR layer PDU to the next higher layer and releases it
+ */
+static int red_deliver_to_upper_layer(rasta_connection *con, rasta_redundancy_channel *channel, struct RastaPacket *inner) {
+    struct RastaByteArray bytes = rastaModuleToBytes(inner, &channel->hashing_context);
     struct RastaPacket packet;
-    bytesToRastaPacket(message, &channel->hashing_context, &packet);
-    return sr_receive(h, &packet);
+    bytesToRastaPacket(bytes, &channel->hashing_context, &packet);
+    freeRastaByteArray(&bytes);
+    freeRastaByteArray(&inner->data);
+    freeRastaByteArray(&inner->checksum);
+    return sr_receive(con, &packet);
 }
 
 /**
@@ -33,29 +40,21 @@ int red_f_deliverDeferQueue(rasta_connection *con, rasta_redundancy_channel *cha
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red deliver deferq", "deferq contains seq_pdu=%lu",
                    (long unsigned int)channel->seq_rx);
 
-        struct RastaByteArray innerPackerBytes;
-        // convert inner data (RaSTA SR layer PDU) to byte array
-        struct RastaRedundancyPacket queuePacket = deferqueue_get(&channel->defer_q, channel->seq_rx);
-        innerPackerBytes = rastaModuleToBytes(&queuePacket.data, &channel->hashing_context);
-        result |= _deliver_message_to_upper_layer(con, channel, innerPackerBytes);
-        freeRastaByteArray(&innerPackerBytes);
-
         // remove message from queue (effectively a pop operation with the get call)
+        struct RastaRedundancyPacket queuePacket = deferqueue_get(&channel->defer_q, channel->seq_rx);
         deferqueue_remove(&channel->defer_q, channel->seq_rx);
-        logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red deliver deferq", "remove message from deferq");
 
-        freeRastaByteArray(&queuePacket.data.data);
-        freeRastaByteArray(&queuePacket.data.checksum);
-
-        // increase seq_rx
+        // SeqRX is increased before delivering, the upper layer may reset the redundancy channel (5.6.3)
         channel->seq_rx++;
+
+        result |= red_deliver_to_upper_layer(con, channel, &queuePacket.data);
     }
     logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red deliver deferq", "deferq doesn't contain seq_pdu=%lu",
                (long unsigned int)channel->seq_rx);
     return result;
 }
 
-int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyPacket packet, int channel_id) {
+int red_f_receiveData(rasta_connection *con, rasta_redundancy_channel *channel, struct RastaRedundancyPacket packet, int channel_id) {
     logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "Channel %d: ptr=%p", channel_id, (void *)channel);
 
     if (!packet.checksum_correct) {
@@ -126,17 +125,12 @@ int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyP
             }
         }
 
-        // Here we deviate a bit from the flow diagram in the docs, because also insert in-order
-        // packets into the defer queue. This is to support the case where we receive data from
-        // connections that we don't currently rasta_recv from
-
-        if (!deferqueue_add(&channel->defer_q, packet, cur_timestamp())) {
-            logger_log(channel->logger, LOG_LEVEL_INFO, "RaSTA Red receive", "discarded packet because defer queue was full");
-            freeRastaByteArray(&packet.data.data);
-            freeRastaByteArray(&packet.data.checksum);
-        }
-
-        return 1;
+        // 6.6.4.4.3, Figure 17: deliver the message to the next higher layer, SeqRX++, call f_deliverDeferQueue().
+        // The message is delivered regardless of the fill level of the defer queue.
+        channel->seq_rx++;
+        int result = red_deliver_to_upper_layer(con, channel, &packet.data);
+        result |= red_f_deliverDeferQueue(con, channel);
+        return result;
     } else if (distance <= max_distance) {
         logger_log(channel->logger, LOG_LEVEL_DEBUG, "RaSTA Red receive", "channel %d: seq_rx < seq_pdu && seq_pdu <= (seq_rx + 10 * MAX_DEFERQUEUE_SIZE)", channel_id);
 

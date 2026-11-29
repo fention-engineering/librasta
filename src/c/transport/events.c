@@ -128,9 +128,9 @@ int channel_receive_event(void *carry_data, int fd) {
         return 0;
     }
 
-    if (receive_packet(connection->redundancy_channel->mux, transport_channel, buffer, len)) {
-        // Deliver messages to the upper layer
-        return red_f_deliverDeferQueue(connection, connection->redundancy_channel);
+    // the redundancy layer delivers the received messages to the safety and retransmission layer
+    if (receive_packet(connection, connection->redundancy_channel->mux, transport_channel, buffer, len)) {
+        return 1;
     }
 
     logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA RedMux receive thread", "Channel %d receive done",

@@ -72,7 +72,7 @@ void red_call_on_new_connection(redundancy_mux *mux, unsigned long id) {
 
 /* --------------------- */
 
-int receive_packet(redundancy_mux *mux, rasta_transport_channel *transport_channel, unsigned char *buffer, size_t len) {
+int receive_packet(rasta_connection *connection, redundancy_mux *mux, rasta_transport_channel *transport_channel, unsigned char *buffer, size_t len) {
     int result = 0;
     logger_log(mux->logger, LOG_LEVEL_DEBUG, "RaSTA RedMux receive", "channel %d received data len = %zu", transport_channel->id, len);
 
@@ -97,7 +97,6 @@ int receive_packet(redundancy_mux *mux, rasta_transport_channel *transport_chann
 
         struct RastaRedundancyPacket receivedPacket;
         handle_received_data(mux, buffer + read_offset, currentPacketSize, &receivedPacket);
-        // Check that deferqueue can take new elements before calling red_f_receiveData
         rasta_redundancy_channel *channel = NULL;
         if (mux->redundancy_channel->associated_id == receivedPacket.data.sender_id) {
             channel = mux->redundancy_channel;
@@ -107,14 +106,9 @@ int receive_packet(redundancy_mux *mux, rasta_transport_channel *transport_chann
             logger_log(mux->logger, LOG_LEVEL_INFO, "RaSTA RedMux receive", "unable to resolve redundancy channel for sender %u", receivedPacket.data.sender_id);
             freeRastaByteArray(&receivedPacket.data.data);
             freeRastaByteArray(&receivedPacket.data.checksum);
-        } else if (deferqueue_isfull(&channel->defer_q)) {
-            // Discard incoming packet
-            logger_log(channel->logger, LOG_LEVEL_INFO, "RaSTA Red receive", "discarding packet because defer queue is full");
-            freeRastaByteArray(&receivedPacket.data.data);
-            freeRastaByteArray(&receivedPacket.data.checksum);
         } else {
             // If this turned out to be a new connection or new application data, break from processing
-            result |= red_f_receiveData(channel, receivedPacket, transport_channel->id);
+            result |= red_f_receiveData(connection, channel, receivedPacket, transport_channel->id);
         }
 
         len_remaining -= currentPacketSize;

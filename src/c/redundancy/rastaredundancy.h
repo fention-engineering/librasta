@@ -40,11 +40,13 @@ typedef enum {
 
 /**
  * the f_receive function of the redundancy layer
+ * @param con the connection the received messages are delivered to
  * @param channel the redundancy channel that is used
  * @param packet the packet that has been received over UDP
  * @param channel_id the index of the transport channel, the @p packet has been received
+ * @return the result of the safety and retransmission layer for the delivered messages
  */
-int red_f_receiveData(rasta_redundancy_channel *channel, struct RastaRedundancyPacket packet, int channel_id);
+int red_f_receiveData(rasta_connection *con, rasta_redundancy_channel *channel, struct RastaRedundancyPacket packet, int channel_id);
 int red_f_deliverDeferQueue(rasta_connection *con, rasta_redundancy_channel *channel);
 
 /**
