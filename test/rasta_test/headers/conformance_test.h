@@ -49,3 +49,4 @@ void test_conformance_redundancy_delivers_in_sequence_with_full_defer_queue();
 void test_conformance_wrong_safety_code_is_detected();
 void test_conformance_defer_timeout();
 void test_conformance_server_down_state();
+void test_conformance_little_endian_encoding();

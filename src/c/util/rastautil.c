@@ -6,9 +6,6 @@
 
 #include "rmemory.h"
 
-#define rasta_htole32(X) (X)
-#define rasta_le32toh(X) (X)
-
 /**
  * this will generate a 4 byte timestamp of the current system time
  * @return current system time in milliseconds since the boot time (on Linux, behaviour on other systems may differ)
@@ -50,13 +47,14 @@ int isBigEndian() {
     return !*((char *)&i);
 }
 
+// 5.3.1 and 6.3.1: all protocol data is transmitted in little-endian format, independent of the host byte order
 void hostLongToLe(uint32_t v, unsigned char *result) {
-    v = rasta_htole32(v);
-    rmemcpy(result, &v, sizeof(v));
+    result[0] = (unsigned char)(v & 0xFF);
+    result[1] = (unsigned char)((v >> 8) & 0xFF);
+    result[2] = (unsigned char)((v >> 16) & 0xFF);
+    result[3] = (unsigned char)((v >> 24) & 0xFF);
 }
 
 uint32_t leLongToHost(const unsigned char v[4]) {
-    uint32_t result;
-    rmemcpy(&result, v, sizeof(result));
-    return rasta_le32toh(result);
+    return (uint32_t)v[0] | ((uint32_t)v[1] << 8) | ((uint32_t)v[2] << 16) | ((uint32_t)v[3] << 24);
 }

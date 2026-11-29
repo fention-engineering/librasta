@@ -1219,3 +1219,19 @@ void test_conformance_server_down_state() {
     deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
     fixture_teardown();
 }
+
+void test_conformance_little_endian_encoding() {
+    // 5.3.1 / 6.3.1: little-endian byte order regardless of the host
+    unsigned char bytes[4];
+    hostLongToLe(0x11223344, bytes);
+    CU_ASSERT_EQUAL(0x44, bytes[0]);
+    CU_ASSERT_EQUAL(0x33, bytes[1]);
+    CU_ASSERT_EQUAL(0x22, bytes[2]);
+    CU_ASSERT_EQUAL(0x11, bytes[3]);
+    CU_ASSERT_EQUAL(0x11223344, leLongToHost(bytes));
+
+    hostShortTole(0x1862, bytes);
+    CU_ASSERT_EQUAL(0x62, bytes[0]);
+    CU_ASSERT_EQUAL(0x18, bytes[1]);
+    CU_ASSERT_EQUAL(0x1862, leShortToHost(bytes));
+}

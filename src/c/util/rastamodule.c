@@ -2,9 +2,6 @@
 
 #include "rmemory.h"
 
-#define rasta_htole16(X) (X)
-#define rasta_le16toh(X) (X)
-
 rasta_error_type rastamodule_lasterror = RASTA_ERRORS_NONE;
 
 rasta_error_type getRastamoduleLastError() {
@@ -18,8 +15,9 @@ rasta_error_type getRastamoduleLastError() {
  * @param result the assigned uchar array; length should be 2
  */
 void hostShortTole(uint16_t v, unsigned char *result) {
-    v = rasta_htole16(v);
-    rmemcpy(result, &v, sizeof(v));
+    // 5.3.1 and 6.3.1: little-endian, independent of the host byte order
+    result[0] = (unsigned char)(v & 0xFF);
+    result[1] = (unsigned char)((v >> 8) & 0xFF);
 }
 
 /**
@@ -28,9 +26,7 @@ void hostShortTole(uint16_t v, unsigned char *result) {
  * @return the ushort
  */
 uint16_t leShortToHost(const unsigned char *v) {
-    uint16_t value;
-    rmemcpy(&value, v, sizeof(value));
-    return rasta_le16toh(value);
+    return (uint16_t)(v[0] | (v[1] << 8));
 }
 
 unsigned int getDataLength(struct RastaPacket *packet, rasta_hashing_context_t *hashing_context) {
