@@ -469,7 +469,9 @@ int sr_send(struct rasta_handle *h, struct rasta_connection *con, struct RastaMe
     if (con == NULL)
         return -1;
 
-    if (con->current_state == RASTA_CONNECTION_UP) {
+    // 5.6.2, Table 18, service "Sende Daten": [4] send Data in Up, RetrReq and RetrRun (the state is kept)
+    if (con->current_state == RASTA_CONNECTION_UP || con->current_state == RASTA_CONNECTION_RETRREQ ||
+        con->current_state == RASTA_CONNECTION_RETRRUN) {
         if (app_messages.count > h->config->sending.max_packet) {
             // too many application messages
             logger_log(h->logger, LOG_LEVEL_ERROR, "RaSTA send", "too many application messages to send in one packet. Maximum is %d",
@@ -506,21 +508,15 @@ int sr_send(struct rasta_handle *h, struct rasta_connection *con, struct RastaMe
             }
         }
 
-    } else if (con->current_state == RASTA_CONNECTION_CLOSED || con->current_state == RASTA_CONNECTION_DOWN) {
-        // nothing to do besides changing state to closed
-        con->current_state = RASTA_CONNECTION_CLOSED;
-
-        // fire connection state changed event
-        fire_on_connection_state_change(sr_create_notification_result(h, con));
+    } else if (con->current_state == RASTA_CONNECTION_CLOSED) {
+        // [2] -> Closed
+        return -1;
     } else {
         logger_log(h->logger, LOG_LEVEL_ERROR, "RaSTA send", "service not allowed");
 
-        // disconnect and close
-        sendDisconnectionRequest(con, RASTA_DISC_REASON_SERVICENOTALLOWED, 0);
-        con->current_state = RASTA_CONNECTION_CLOSED;
-
-        // fire connection state changed event
-        fire_on_connection_state_change(sr_create_notification_result(h, con));
+        // Down: [1] -> Closed, Start: [1] send DiscReq(5) -> Closed (sr_close_connection does not send a
+        // DiscReq in state Down)
+        sr_close_connection(con, RASTA_DISC_REASON_SERVICENOTALLOWED, 0);
 
         // leave with error code
         return -1;
@@ -535,7 +531,19 @@ struct rasta_connection *sr_connect(struct rasta_handle *h) {
         connection = h->rasta_connection;
     }
 
-    if (connection == NULL || redundancy_channel_connect(&h->mux, connection->redundancy_channel) != 0) {
+    if (connection == NULL) {
+        return NULL;
+    }
+
+    if (connection->current_state != RASTA_CONNECTION_CLOSED) {
+        // 5.6.2, Table 18, service "Verbindung aufbauen": Down -> [1] -> Closed,
+        // Start / Up / RetrReq / RetrRun -> [1] send DiscReq(5) -> Closed
+        logger_log(h->logger, LOG_LEVEL_ERROR, "RaSTA CONNECT", "service not allowed in the current state");
+        sr_close_connection(connection, RASTA_DISC_REASON_SERVICENOTALLOWED, 0);
+        return NULL;
+    }
+
+    if (redundancy_channel_connect(&h->mux, connection->redundancy_channel) != 0) {
         return NULL;
     }
 

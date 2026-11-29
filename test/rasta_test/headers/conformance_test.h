@@ -35,3 +35,6 @@ void test_conformance_th_restarted_on_every_message();
 void test_conformance_server_arms_ti_and_th_on_conreq();
 void test_conformance_heartbeat_in_start();
 void test_conformance_ti_expires_in_start();
+void test_conformance_send_data_in_retransmission_states();
+void test_conformance_send_data_in_start();
+void test_conformance_connect_when_not_closed();

@@ -887,3 +887,45 @@ void test_conformance_ti_expires_in_start() {
     deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
     fixture_teardown();
 }
+
+void test_conformance_send_data_in_retransmission_states() {
+    // Table 18, service "Sende Daten": [4] send Data in RetrReq and RetrRun, the state is kept
+    rasta_sr_state states[] = {RASTA_CONNECTION_RETRREQ, RASTA_CONNECTION_RETRRUN};
+    for (unsigned i = 0; i < 2; i++) {
+        fixture_setup(RASTA_ROLE_CLIENT, states[i]);
+        f.con.sn_t = 20;
+        f.con.cs_r = 19;
+        CU_ASSERT_EQUAL(0, send_app_message(0x01));
+        data_send_event(&f.con.send_handle, -1);
+
+        struct RastaPacket sent;
+        CU_ASSERT_FATAL(pop_sent(&sent));
+        CU_ASSERT_EQUAL(RASTA_TYPE_DATA, sent.type);
+        free_packet(&sent);
+        CU_ASSERT_EQUAL(states[i], f.con.current_state);
+        fixture_teardown();
+    }
+}
+
+void test_conformance_send_data_in_start() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_START);
+
+    // Table 18, service "Sende Daten" in Start: [1] send DiscReq(5) -> Closed
+    CU_ASSERT_EQUAL(-1, send_app_message(0x01));
+    assert_sent_discreq(RASTA_DISC_REASON_SERVICENOTALLOWED);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}
+
+void test_conformance_connect_when_not_closed() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.handle.config->general.rasta_id_remote = REMOTE_ID;
+
+    // Table 18, service "Verbindung aufbauen" in Up: [1] send DiscReq(5) -> Closed
+    CU_ASSERT_PTR_NULL(sr_connect(&f.handle));
+    assert_sent_discreq(RASTA_DISC_REASON_SERVICENOTALLOWED);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}
