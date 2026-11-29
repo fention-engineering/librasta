@@ -9,6 +9,9 @@ void sr_send_packet(struct rasta_connection *connection, struct RastaPacket *pac
 
     // every sent message confirms the received messages up to its CS_PDU (used for MWA, 5.5.9 rule 3)
     connection->cs_t_sent = packet->confirmed_sequence_number;
+
+    // 5.5.1 step 12, Table 14: T_h is restarted whenever a message is sent
+    reschedule_event(&connection->send_heartbeat_event);
 }
 
 /**

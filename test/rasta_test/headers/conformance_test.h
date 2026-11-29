@@ -31,3 +31,4 @@ void test_conformance_retransmission_completed_with_pending_data();
 void test_conformance_flow_control_nsendmax();
 void test_conformance_flow_control_mwa();
 void test_conformance_receive_buffer_full();
+void test_conformance_th_restarted_on_every_message();

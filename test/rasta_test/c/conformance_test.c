@@ -806,3 +806,15 @@ void test_conformance_receive_buffer_full() {
 
     fixture_teardown();
 }
+
+void test_conformance_th_restarted_on_every_message() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.send_heartbeat_event.last_call = 0;
+
+    // Table 14: T_h is restarted when a message is sent
+    sendRetransmissionRequest(&f.con);
+
+    CU_ASSERT_NOT_EQUAL(0, f.con.send_heartbeat_event.last_call);
+
+    fixture_teardown();
+}

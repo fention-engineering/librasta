@@ -120,6 +120,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_flow_control_nsendmax", test_conformance_flow_control_nsendmax);
     CU_add_test(pSuiteRasta, "test_conformance_flow_control_mwa", test_conformance_flow_control_mwa);
     CU_add_test(pSuiteRasta, "test_conformance_receive_buffer_full", test_conformance_receive_buffer_full);
+    CU_add_test(pSuiteRasta, "test_conformance_th_restarted_on_every_message", test_conformance_th_restarted_on_every_message);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE
