@@ -329,7 +329,7 @@ void test_conformance_hb_in_start_client() {
 }
 
 void test_conformance_conreq_initializes_csr_and_ctsr() {
-    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_DOWN);
     f.info.initial_sequence_number = 1000;
 
     // Table 18, Down / ConnReq: [3] CS_R = SN_T - 1, CTS_R = T_local, send ConnResp -> Start
@@ -383,7 +383,7 @@ void test_conformance_retrresp_does_not_set_ctsr() {
 }
 
 void test_conformance_connresp_confirms_timestamp() {
-    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_DOWN);
     f.info.initial_sequence_number = 1000;
 
     // 5.5.1 step 2 / 5.5.6.2: the CTS field contains TS_R, i.e. the timestamp of the ConnReq
@@ -822,7 +822,7 @@ void test_conformance_th_restarted_on_every_message() {
 }
 
 void test_conformance_server_arms_ti_and_th_on_conreq() {
-    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_DOWN);
     f.info.initial_sequence_number = 1000;
 
     // Table 14: T_i is started with T_max on receipt of the ConnReq
@@ -881,7 +881,8 @@ void test_conformance_ti_expires_in_start() {
     carry.connection = &f.con;
     CU_ASSERT_EQUAL(0, event_connection_expired(&carry, -1));
     assert_sent_discreq(RASTA_DISC_REASON_TIMEOUT);
-    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    // the connection was closed and opened again, the server waits in Down for a new connection request
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_DOWN, f.con.current_state);
     CU_ASSERT_EQUAL(0, f.channel.seq_rx);
     CU_ASSERT_EQUAL(0, f.channel.seq_tx);
     deferqueue_destroy(&f.channel.defer_q);
@@ -1184,4 +1185,37 @@ void test_conformance_defer_timeout() {
     CU_ASSERT_FALSE(f.con.defer_timeout_event.enabled);
 
     red_fixture_teardown();
+}
+
+void test_conformance_server_down_state() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    f.channel.defer_q = deferqueue_init(2);
+    f.channel.diagnostics_packet_buffer = deferqueue_init(2);
+    struct RastaPacket sent;
+
+    // Table 18: a ConnReq in Closed is ignored
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 0, 20, (unsigned char *)"0303", &f.hashing_context));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // 5.5.12: opening the connection as server enters Down and starts T_down = 10 * T_max
+    sr_open_server_connection(&f.con);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_DOWN, f.con.current_state);
+    CU_ASSERT_TRUE(f.con.tdown_event.enabled);
+    CU_ASSERT_EQUAL(10ull * f.info.sending.t_max * NS_PER_MS, f.con.tdown_event.interval);
+
+    // Table 18: a DiscReq in Down is ignored
+    feed(createDisconnectionRequest(LOCAL_ID, REMOTE_ID, 0, 0, 0, 0, (struct RastaDisconnectionData){0, 0}, &f.hashing_context));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_DOWN, f.con.current_state);
+
+    // Table 18, event T_down in Down: -> Closed
+    f.con.tdown_carry_data.connection = &f.con;
+    CU_ASSERT_EQUAL(1, event_tdown_expired(&f.con.tdown_carry_data, -1));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    CU_ASSERT_TRUE(f.con.tdown_expired);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    deferqueue_destroy(&f.channel.defer_q);
+    deferqueue_destroy(&f.channel.diagnostics_packet_buffer);
+    fixture_teardown();
 }

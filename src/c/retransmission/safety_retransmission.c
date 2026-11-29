@@ -50,8 +50,8 @@ int sr_handle_ti_expired(struct rasta_connection *con) {
 
     if (server_handshake) {
         // The handshake of a server failed while it is waiting in rasta_accept(). The server keeps waiting for
-        // a new connection request, so the redundancy channel is opened again (5.6.3) and the event loop continues.
-        redundancy_channel_init(con->redundancy_channel);
+        // a new connection request, so the connection is opened again (Down) and the event loop continues.
+        sr_open_server_connection(con);
         return 0;
     }
     return 1;
@@ -306,6 +306,24 @@ void sr_reset_connection(struct rasta_connection *connection) {
 
     disable_timed_event(&connection->send_heartbeat_event);
     disable_timed_event(&connection->timeout_event);
+    disable_timed_event(&connection->tdown_event);
+}
+
+void sr_open_server_connection(struct rasta_connection *connection) {
+    // 5.6.2, Table 18, service "Verbindung aufbauen" in state Closed (server): -> Down
+    sr_init_connection(connection, RASTA_ROLE_SERVER);
+
+    // 5.6.3: the redundancy channel is opened when leaving state Closed
+    redundancy_channel_init(connection->redundancy_channel);
+
+    connection->current_state = RASTA_CONNECTION_DOWN;
+    connection->tdown_expired = false;
+
+    // 5.5.12: on entering state Down, T_down is started with 10 * T_max
+    connection->tdown_event.interval = 10ull * connection->config->sending.t_max * NS_PER_MS;
+    enable_timed_event(&connection->tdown_event);
+
+    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
 }
 
 void sr_close_connection(struct rasta_connection *connection, rasta_disconnect_reason reason, unsigned short details) {

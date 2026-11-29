@@ -188,6 +188,26 @@ int event_defer_timeout(void *carry_data, int fd) {
     return result;
 }
 
+int event_tdown_expired(void *carry_data, int fd) {
+    UNUSED(fd);
+
+    struct timed_event_data *data = carry_data;
+    struct rasta_connection *connection = data->connection;
+    disable_timed_event(&connection->tdown_event);
+
+    if (connection->current_state != RASTA_CONNECTION_DOWN) {
+        return 0;
+    }
+
+    // 5.6.2, Table 18, event "Zeitspanne im Zustand Down (T_down)": [2] -> Closed
+    logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA T_down", "T_down expired, closing");
+    connection->current_state = RASTA_CONNECTION_CLOSED;
+    connection->tdown_expired = true;
+    redundancy_channel_close(connection, connection->redundancy_channel);
+    fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
+    return 1;
+}
+
 int heartbeat_send_event(void *carry_data, int fd) {
     UNUSED(fd);
 

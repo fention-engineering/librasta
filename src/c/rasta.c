@@ -42,21 +42,33 @@ void rasta_listen(rasta *user_configuration) {
 rasta_connection *rasta_accept(rasta *user_configuration) {
     struct rasta_handle *h = &user_configuration->h;
     event_system *event_system = &user_configuration->rasta_lib_event_system;
+    rasta_connection *connection = h->rasta_connection;
 
-    // Re-initialize the mux
-    redundancy_mux_init(&h->mux);
+    for (;;) {
+        // open the connection as server: state Down, wait for a connection request for at most T_down (5.5.12)
+        sr_open_server_connection(connection);
 
-    // accept events were already prepared by rasta_listen
-    // event system will break when we have received the first heartbeat of a new connection
-    log_main_loop_state(h, event_system, "event-system started");
-    event_system_start(event_system);
+        // accept events were already prepared by rasta_listen
+        // event system will break when we have received the first heartbeat of a new connection
+        log_main_loop_state(h, event_system, "event-system started");
+        event_system_start(event_system);
 
-    if (h->rasta_connection->is_new) {
-        h->rasta_connection->is_new = false;
-        return h->rasta_connection;
+        if (connection->is_new) {
+            connection->is_new = false;
+            return connection;
+        }
+
+        if (connection->tdown_expired) {
+            // T_down expired (Down -> Closed). The application is still waiting, so the connection is opened again.
+            continue;
+        }
+
+        if (connection->current_state == RASTA_CONNECTION_DOWN) {
+            // the operation was cancelled
+            sr_reset_connection(connection);
+        }
+        return NULL;
     }
-
-    return NULL;
 }
 
 int terminator_callback(void *carry, int fd) {

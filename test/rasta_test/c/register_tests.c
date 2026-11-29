@@ -137,6 +137,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_redundancy_delivers_in_sequence_with_full_defer_queue", test_conformance_redundancy_delivers_in_sequence_with_full_defer_queue);
     CU_add_test(pSuiteRasta, "test_conformance_wrong_safety_code_is_detected", test_conformance_wrong_safety_code_is_detected);
     CU_add_test(pSuiteRasta, "test_conformance_defer_timeout", test_conformance_defer_timeout);
+    CU_add_test(pSuiteRasta, "test_conformance_server_down_state", test_conformance_server_down_state);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

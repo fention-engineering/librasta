@@ -26,6 +26,13 @@ void sr_reset_connection(struct rasta_connection *connection);
 /**
  * Initialize a @p connection with @p role (client or server)
  */
+/**
+ * opens the connection on the server side (service "Verbindung aufbauen" in state Closed, 5.6.2): the
+ * connection changes to state Down and waits for a connection request for at most T_down (5.5.12)
+ * @param connection the connection
+ */
+void sr_open_server_connection(struct rasta_connection *connection);
+
 void sr_init_connection(struct rasta_connection *connection, rasta_role role);
 
 /**

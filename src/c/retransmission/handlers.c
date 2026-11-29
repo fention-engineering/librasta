@@ -69,6 +69,11 @@ void update_confirmed_attrs(struct rasta_connection *connection, struct RastaPac
 int handle_discreq(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
     logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: DisconnectionRequest", "received DiscReq");
 
+    if (connection->current_state == RASTA_CONNECTION_CLOSED || connection->current_state == RASTA_CONNECTION_DOWN) {
+        // 5.6.2: [2] ignore
+        return 0;
+    }
+
     // 5.6.2 requires updating values according to [1] (CS_T = SN_PDU)
     connection->cs_t = receivedPacket->sequence_number;
     // DiscReq messages are not confirmed and necessarily last. DiscReq message carry relevant CS values.
@@ -243,6 +248,11 @@ int handle_retrreq(struct rasta_connection *connection, struct RastaPacket *rece
 }
 
 int handle_retrresp(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
+    if (connection->current_state == RASTA_CONNECTION_CLOSED || connection->current_state == RASTA_CONNECTION_DOWN) {
+        // 5.6.2: [2] ignore
+        return 0;
+    }
+
     if (connection->current_state == RASTA_CONNECTION_RETRREQ) {
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "starting receive retransmitted data");
         // check cts_in_seq
@@ -425,7 +435,11 @@ int handle_hb(rasta_connection *connection, struct RastaPacket *receivedPacket) 
 void handle_conreq(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
     logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Received ConnectionRequest from %d", receivedPacket->sender_id);
 
-    if (connection->current_state == RASTA_CONNECTION_CLOSED || connection->current_state == RASTA_CONNECTION_DOWN) {
+    if (connection->current_state == RASTA_CONNECTION_CLOSED) {
+        // 5.6.2: [2] -> Closed, the server only accepts connection requests in state Down
+        logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Connection is closed, ignoring ConnectionRequest");
+    } else if (connection->current_state == RASTA_CONNECTION_DOWN) {
+        // (also stops T_down)
         sr_init_connection(connection, RASTA_ROLE_SERVER);
 
         // initialize seq num

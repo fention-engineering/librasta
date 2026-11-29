@@ -160,6 +160,17 @@ typedef struct rasta_connection {
     timed_event defer_timeout_event;
     struct timed_event_data defer_timeout_carry_data;
 
+    /**
+     * the timer T_down that limits the time a server stays in state Down (5.5.12)
+     */
+    timed_event tdown_event;
+    struct timed_event_data tdown_carry_data;
+
+    /**
+     * set when T_down expired, i.e. the server changed from Down to Closed without a connection request
+     */
+    bool tdown_expired;
+
 #ifdef ENABLE_OPAQUE
     /**
      * triggers new key exchange

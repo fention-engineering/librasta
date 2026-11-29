@@ -32,4 +32,9 @@ int event_connection_expired(void *carry_data, int fd);
  */
 int event_defer_timeout(void *carry_data, int fd);
 
+/**
+ * fires when the server stayed in state Down for T_down (5.5.12)
+ */
+int event_tdown_expired(void *carry_data, int fd);
+
 int send_timed_key_exchange(void *arg, int fd);
