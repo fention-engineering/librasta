@@ -208,13 +208,13 @@ void test_conformance_cts_overflow() {
     fixture_teardown();
 }
 
-static void push_data_to_retransmission_queue(uint32_t sequence_number) {
+static void push_data_with_cts_to_retransmission_queue(uint32_t sequence_number, uint32_t confirmed_timestamp) {
     struct RastaMessageData app_messages;
     allocateRastaMessageData(&app_messages, 1);
     allocateRastaByteArray(&app_messages.data_array[0], 1);
     app_messages.data_array[0].bytes[0] = 0x42;
 
-    struct RastaPacket data = createDataMessage(REMOTE_ID, LOCAL_ID, sequence_number, 0, 0, 0, app_messages, &f.hashing_context);
+    struct RastaPacket data = createDataMessage(REMOTE_ID, LOCAL_ID, sequence_number, 0, 0, confirmed_timestamp, app_messages, &f.hashing_context);
     struct RastaByteArray bytes = rastaModuleToBytes(&data, &f.hashing_context);
     struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
     *to_fifo = bytes;
@@ -223,6 +223,10 @@ static void push_data_to_retransmission_queue(uint32_t sequence_number) {
     freeRastaByteArray(&data.data);
     freeRastaByteArray(&data.checksum);
     freeRastaMessageData(&app_messages);
+}
+
+static void push_data_to_retransmission_queue(uint32_t sequence_number) {
+    push_data_with_cts_to_retransmission_queue(sequence_number, 0);
 }
 
 void test_conformance_remove_confirmed_keeps_unconfirmed() {
@@ -498,6 +502,33 @@ void test_conformance_hb_cts_not_in_seq() {
 
     assert_sent_discreq(RASTA_DISC_REASON_PROTOCOLERROR);
     CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}
+
+void test_conformance_retrdata_keeps_original_cts() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_t = 20;
+    f.con.cs_t = 33;
+    f.con.ts_r = 9999;
+    push_data_with_cts_to_retransmission_queue(17, 777);
+
+    sr_retransmit_data(&f.con);
+
+    // 5.5.6.2: the CTS field of retransmitted data keeps the originally entered value
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_RETRDATA, sent.type);
+    CU_ASSERT_EQUAL(20, sent.sequence_number);
+    CU_ASSERT_EQUAL(33, sent.confirmed_sequence_number);
+    CU_ASSERT_EQUAL(777, sent.confirmed_timestamp);
+    free_packet(&sent);
+
+    // the retransmission is completed by a heartbeat
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_HB, sent.type);
+    CU_ASSERT_EQUAL(9999, sent.confirmed_timestamp);
+    free_packet(&sent);
 
     fixture_teardown();
 }

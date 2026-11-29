@@ -330,8 +330,10 @@ void sr_retransmit_data(rasta_connection *connection) {
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA retransmission", "extract data from packet %d ", i);
 
         // create new packet for retransmission
+        // 5.5.6.2: for retransmitted data, the CTS field keeps the originally entered value. All other fields
+        // are filled with the current values (5.5.11).
         struct RastaPacket data = createRetransmittedDataMessage(connection->remote_id, connection->my_id, connection->sn_t,
-                                                                 connection->cs_t, cur_timestamp(), connection->ts_r,
+                                                                 connection->cs_t, cur_timestamp(), old_p.confirmed_timestamp,
                                                                  app_messages, &connection->redundancy_channel->hashing_context);
         logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA retransmission", "created retransmission packet %d ", i);
 
