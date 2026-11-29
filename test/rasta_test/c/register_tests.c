@@ -3,6 +3,7 @@
 
 // INCLUDE TESTS
 #include "blake2_test.h"
+#include "conformance_test.h"
 #include "config_test.h"
 #include "dictionary_test.h"
 #include "fifo_test.h"
@@ -87,6 +88,11 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_sr_handle_conreq_shouldInitializeSequenceNumberFromConfig", test_sr_handle_conreq_shouldInitializeSequenceNumberFromConfig);
 
     CU_add_test(pSuiteRasta, "test_redundancy_channel", test_redundancy_channel);
+
+    // Tests for the conformance with DIN VDE 0831-200
+    CU_add_test(pSuiteRasta, "test_conformance_sn_range_overflow", test_conformance_sn_range_overflow);
+    CU_add_test(pSuiteRasta, "test_conformance_cs_overflow", test_conformance_cs_overflow);
+    CU_add_test(pSuiteRasta, "test_conformance_cts_overflow", test_conformance_cts_overflow);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

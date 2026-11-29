@@ -1,0 +1,174 @@
+#include "../headers/conformance_test.h"
+#include <CUnit/Basic.h>
+
+#include "../../../src/c/rasta_connection.h"
+#include "../../../src/c/retransmission/handlers.h"
+#include "../../../src/c/retransmission/safety_retransmission.h"
+#include "../../../src/c/transport/transport.h"
+#include "../../../src/c/util/rmemory.h"
+
+#define LOCAL_ID 0xA
+#define REMOTE_ID 0x1
+
+/*
+ * Test fixture: a single connection whose redundancy channel sends into a fifo,
+ * so that the PDUs emitted by the safety and retransmission layer can be
+ * inspected.
+ */
+static struct {
+    struct logger_t logger;
+    rasta_config_info info;
+    redundancy_mux mux;
+    rasta_redundancy_channel *allocated_channel;
+    rasta_redundancy_channel channel;
+    rasta_transport_channel transport;
+    rasta_connection con;
+    rasta_hashing_context_t hashing_context;
+    fifo_t *sent;
+} f;
+
+static void conformance_send_callback(struct RastaByteArray data_to_send, rasta_transport_channel *channel) {
+    (void)channel;
+    struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
+    allocateRastaByteArray(to_fifo, data_to_send.length);
+    rmemcpy(to_fifo->bytes, data_to_send.bytes, data_to_send.length);
+    fifo_push(f.sent, to_fifo);
+}
+
+static void fixture_setup(rasta_role role, rasta_sr_state state) {
+    memset(&f, 0, sizeof(f));
+    f.sent = fifo_init(256);
+    logger_init(&f.logger, LOG_LEVEL_NONE, LOGGER_TYPE_CONSOLE);
+
+    f.info.sending.t_max = 1800;
+    f.info.sending.t_h = 300;
+    f.info.sending.send_max = 20;
+    f.info.sending.mwa = 10;
+    f.info.sending.max_packet = 1;
+    f.info.sending.diag_window = 100;
+    f.info.receive.max_recvqueue_size = 100;
+    f.info.redundancy.t_seq = 100;
+    f.info.redundancy.n_diagnose = 10;
+    f.info.redundancy.crc_type = crc_init_opt_a();
+    f.info.redundancy.n_deferqueue_size = 2;
+    f.info.retransmission.max_retransmission_queue_size = 100;
+
+    redundancy_mux_alloc(NULL, &f.mux, &f.logger, &f.info);
+    f.allocated_channel = f.mux.redundancy_channel;
+    f.mux.sr_hashing_context.hash_length = RASTA_CHECKSUM_NONE;
+    freeRastaByteArray(&f.mux.sr_hashing_context.key);
+    rasta_md4_set_key(&f.mux.sr_hashing_context, 0, 0, 0, 0);
+
+    f.channel.mux = &f.mux;
+    f.channel.associated_id = REMOTE_ID;
+    f.channel.hashing_context.algorithm = RASTA_ALGO_MD4;
+    f.channel.hashing_context.hash_length = RASTA_CHECKSUM_NONE;
+    rasta_md4_set_key(&f.channel.hashing_context, 0, 0, 0, 0);
+
+    f.transport.send_callback = conformance_send_callback;
+    f.transport.connected = true;
+    f.channel.transport_channels = &f.transport;
+    f.channel.transport_channel_count = 1;
+    f.mux.redundancy_channel = &f.channel;
+
+    f.hashing_context.algorithm = RASTA_ALGO_MD4;
+    f.hashing_context.hash_length = RASTA_CHECKSUM_NONE;
+    rasta_md4_set_key(&f.hashing_context, 0, 0, 0, 0);
+
+    f.con.current_state = state;
+    f.con.role = role;
+    f.con.my_id = LOCAL_ID;
+    f.con.remote_id = REMOTE_ID;
+    f.con.fifo_retransmission =
+        fifo_init(f.info.retransmission.max_retransmission_queue_size);
+    f.con.fifo_send = fifo_init(10);
+    f.con.fifo_receive = fifo_init(f.info.receive.max_recvqueue_size);
+    f.con.redundancy_channel = &f.channel;
+    f.con.config = &f.info;
+    f.con.logger = &f.logger;
+    f.con.hb_locked = 0;
+}
+
+static void free_byte_array_fifo(fifo_t **fifo) {
+    struct RastaByteArray *elem;
+    while ((elem = fifo_pop(*fifo)) != NULL) {
+        freeRastaByteArray(elem);
+        rfree(elem);
+    }
+    fifo_destroy(fifo);
+}
+
+static void fixture_teardown() {
+    free_byte_array_fifo(&f.sent);
+    free_byte_array_fifo(&f.con.fifo_retransmission);
+    free_byte_array_fifo(&f.con.fifo_send);
+    free_byte_array_fifo(&f.con.fifo_receive);
+    freeRastaByteArray(&f.channel.hashing_context.key);
+    freeRastaByteArray(&f.hashing_context.key);
+    f.mux.redundancy_channel = f.allocated_channel;
+    redundancy_mux_close(&f.mux);
+}
+
+void test_conformance_sn_range_overflow() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+
+    // 5.5.3.2: 0 <= SN_PDU - SN_R <= N_sendmax * 10, evaluated across the
+    // overflow of the sequence number
+    f.con.sn_r = 0xFFFFFFFE;
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 0x00000003, 0, 0, 0, &f.hashing_context);
+    CU_ASSERT_TRUE(sr_sn_range_valid(&f.con, &f.info.sending, &hb));
+
+    hb.sequence_number = 0xFFFFFFFD;
+    CU_ASSERT_FALSE(sr_sn_range_valid(&f.con, &f.info.sending, &hb));
+
+    hb.sequence_number = 0xFFFFFFFE + f.info.sending.send_max * 10 + 1;
+    CU_ASSERT_FALSE(sr_sn_range_valid(&f.con, &f.info.sending, &hb));
+
+    freeRastaByteArray(&hb.data);
+    freeRastaByteArray(&hb.checksum);
+    fixture_teardown();
+}
+
+void test_conformance_cs_overflow() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+
+    // 5.5.4: 0 <= CS_PDU - CS_R < SN_T - CS_R, evaluated across the overflow of
+    // the sequence number
+    f.con.cs_r = 0xFFFFFFFE;
+    f.con.sn_t = 0x00000005;
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 0, 0x00000002, 0, 0, &f.hashing_context);
+    CU_ASSERT_TRUE(sr_cs_valid(&f.con, &hb));
+
+    hb.confirmed_sequence_number = 0xFFFFFFFE;
+    CU_ASSERT_TRUE(sr_cs_valid(&f.con, &hb));
+
+    hb.confirmed_sequence_number = 0x00000005;
+    CU_ASSERT_FALSE(sr_cs_valid(&f.con, &hb));
+
+    hb.confirmed_sequence_number = 0xFFFFFFFD;
+    CU_ASSERT_FALSE(sr_cs_valid(&f.con, &hb));
+
+    freeRastaByteArray(&hb.data);
+    freeRastaByteArray(&hb.checksum);
+    fixture_teardown();
+}
+
+void test_conformance_cts_overflow() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+
+    // 5.5.6.3: 0 <= CTS_PDU - CTS_R < T_max, evaluated across the overflow of
+    // the timestamp (5.5.6.1)
+    f.con.cts_r = 0xFFFFFF00;
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 0, 0, 0, 0x00000010, &f.hashing_context);
+    CU_ASSERT_TRUE(sr_cts_in_seq(&f.con, &f.info.sending, &hb));
+
+    hb.confirmed_timestamp = 0xFFFFFEFF;
+    CU_ASSERT_FALSE(sr_cts_in_seq(&f.con, &f.info.sending, &hb));
+
+    hb.confirmed_timestamp = 0xFFFFFF00 + f.info.sending.t_max;
+    CU_ASSERT_FALSE(sr_cts_in_seq(&f.con, &f.info.sending, &hb));
+
+    freeRastaByteArray(&hb.data);
+    freeRastaByteArray(&hb.checksum);
+    fixture_teardown();
+}

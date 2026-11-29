@@ -21,6 +21,7 @@ add_executable(rasta_test
     rasta_test/headers/opaque_test.h
     rasta_test/headers/redundancy_channel_test.h
     rasta_test/headers/safety_retransmission_test.h
+    rasta_test/headers/conformance_test.h
     rasta_test/c/blake2_test.c
     rasta_test/c/config_test.c
     rasta_test/c/dictionary_test.c
@@ -35,6 +36,7 @@ add_executable(rasta_test
     rasta_test/c/opaque_test.c
     rasta_test/c/redundancy_channel_test.c
     rasta_test/c/safety_retransmission_test.c
+    rasta_test/c/conformance_test.c
 )
 target_include_directories(rasta_test PRIVATE rasta_test/headers ../examples/common/headers)
 target_link_libraries(rasta_test rasta_udp PkgConfig::CUnit)

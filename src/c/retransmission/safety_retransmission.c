@@ -127,11 +127,10 @@ int sr_cts_in_seq(struct rasta_connection *con, rasta_config_sending *cfg, struc
             return 1;
         }
 
-        // cts_in_seq := 0 <= CTS_PDU - CTS_R < t_i
-        if (packet->confirmed_timestamp < con->cts_r) {
-            return 0;
-        }
-        return (packet->confirmed_timestamp - con->cts_r) < cfg->t_max;
+        // cts_in_seq := 0 <= CTS_PDU - CTS_R < T_max
+        // Timestamps overflow (5.5.6.1), so the difference is evaluated modulo 2^32. A CTS_PDU that lies
+        // before CTS_R results in a huge unsigned difference and thus fails the check.
+        return (uint32_t)(packet->confirmed_timestamp - con->cts_r) < cfg->t_max;
     } else {
         // for any other type return always true
         return 1;
@@ -157,8 +156,8 @@ int sr_sn_range_valid(struct rasta_connection *con, rasta_config_sending *cfg, s
 
     // else
     // seq. nr. in range when 0 <= SN_PDU - SN_R <= N_SENDMAX * 10
-    return ((packet->sequence_number >= con->sn_r) &&
-            (packet->sequence_number - con->sn_r) <= (cfg->send_max * 10));
+    // Sequence numbers overflow (5.5.1), so the difference is evaluated modulo 2^32
+    return (uint32_t)(packet->sequence_number - con->sn_r) <= (uint32_t)cfg->send_max * 10;
 }
 
 int sr_cs_valid(struct rasta_connection *con, struct RastaPacket *packet) {
@@ -170,8 +169,8 @@ int sr_cs_valid(struct rasta_connection *con, struct RastaPacket *packet) {
         return (packet->confirmed_sequence_number == (con->sn_t - 1));
     } else {
         // 0 <= CS_PDU - CS_R < SN_T - CS_R
-        return ((packet->confirmed_sequence_number >= con->cs_r) &&
-                (packet->confirmed_sequence_number - con->cs_r) < (con->sn_t - con->cs_r));
+        // Sequence numbers overflow (5.5.1), so all differences are evaluated modulo 2^32
+        return (uint32_t)(packet->confirmed_sequence_number - con->cs_r) < (uint32_t)(con->sn_t - con->cs_r);
     }
 }
 
