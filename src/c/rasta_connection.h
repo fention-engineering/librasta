@@ -246,6 +246,16 @@ typedef struct rasta_connection {
     fifo_t *fifo_retransmission;
 
     /**
+     * true if a Data or RetrData message could not be stored in the retransmission queue (5.5.11)
+     */
+    bool retransmission_data_lost;
+
+    /**
+     * the newest sequence number of a message that could not be stored in the retransmission queue
+     */
+    uint32_t retransmission_lost_sn;
+
+    /**
      *   the error counters as specified in 5.5.5
      */
     struct rasta_error_counters errors;

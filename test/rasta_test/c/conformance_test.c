@@ -532,3 +532,99 @@ void test_conformance_retrdata_keeps_original_cts() {
 
     fixture_teardown();
 }
+
+static void setup_retrreq_scenario(rasta_sr_state state) {
+    fixture_setup(RASTA_ROLE_CLIENT, state);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    // Data(17) and Data(19) are unconfirmed
+    push_data_to_retransmission_queue(17);
+    push_data_to_retransmission_queue(19);
+}
+
+static void assert_sent_type(rasta_conn_type type) {
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(type, sent.type);
+    free_packet(&sent);
+}
+
+void test_conformance_retrreq_in_seq_in_up() {
+    setup_retrreq_scenario(RASTA_CONNECTION_UP);
+
+    // Table 18: RetrReq, SNinSeq == true, Up -> [3] send RetrResp, RetrData(s), HB -> Up
+    feed(createRetransmissionRequest(LOCAL_ID, REMOTE_ID, 10, 16, 0, 0, &f.hashing_context));
+
+    assert_sent_type(RASTA_TYPE_RETRRESP);
+    assert_sent_type(RASTA_TYPE_RETRDATA);
+    assert_sent_type(RASTA_TYPE_RETRDATA);
+    assert_sent_type(RASTA_TYPE_HB);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+    CU_ASSERT_EQUAL(11, f.con.sn_r);
+    CU_ASSERT_EQUAL(16, f.con.cs_r);
+
+    fixture_teardown();
+}
+
+void test_conformance_retrreq_not_in_seq_in_up() {
+    setup_retrreq_scenario(RASTA_CONNECTION_UP);
+
+    // Table 18: RetrReq, SNinSeq == false, Up -> [4] CS_R = CS_PDU, send RetrResp, RetrData(s), HB, RetrReq -> RetrReq
+    feed(createRetransmissionRequest(LOCAL_ID, REMOTE_ID, 12, 18, 0, 0, &f.hashing_context));
+
+    assert_sent_type(RASTA_TYPE_RETRRESP);
+    assert_sent_type(RASTA_TYPE_RETRDATA);
+    assert_sent_type(RASTA_TYPE_HB);
+    assert_sent_type(RASTA_TYPE_RETRREQ);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_RETRREQ, f.con.current_state);
+    CU_ASSERT_EQUAL(10, f.con.sn_r);
+    CU_ASSERT_EQUAL(18, f.con.cs_r);
+
+    fixture_teardown();
+}
+
+void test_conformance_retrreq_in_seq_in_retrrun() {
+    setup_retrreq_scenario(RASTA_CONNECTION_RETRRUN);
+
+    // Table 18: RetrReq, SNinSeq == true, RetrRun -> DiscReq(2) -> Closed
+    feed(createRetransmissionRequest(LOCAL_ID, REMOTE_ID, 10, 16, 0, 0, &f.hashing_context));
+
+    assert_sent_discreq(RASTA_DISC_REASON_UNEXPECTEDTYPE);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}
+
+void test_conformance_retrreq_data_not_available() {
+    setup_retrreq_scenario(RASTA_CONNECTION_UP);
+    // Data(18) could not be stored for retransmission
+    f.con.retransmission_data_lost = true;
+    f.con.retransmission_lost_sn = 18;
+
+    // Table 18: RetrReq, not all unconfirmed data available -> DiscReq(7) -> Closed
+    feed(createRetransmissionRequest(LOCAL_ID, REMOTE_ID, 10, 16, 0, 0, &f.hashing_context));
+
+    assert_sent_discreq(RASTA_DISC_REASON_RETRFAILED);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}
+
+void test_conformance_retrreq_in_start() {
+    setup_retrreq_scenario(RASTA_CONNECTION_START);
+
+    // Table 18: RetrReq in Start -> DiscReq(2) -> Closed
+    feed(createRetransmissionRequest(LOCAL_ID, REMOTE_ID, 10, 16, 0, 0, &f.hashing_context));
+
+    assert_sent_discreq(RASTA_DISC_REASON_UNEXPECTEDTYPE);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+
+    fixture_teardown();
+}

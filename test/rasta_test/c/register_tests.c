@@ -109,6 +109,11 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_retrdata_in_start", test_conformance_retrdata_in_start);
     CU_add_test(pSuiteRasta, "test_conformance_hb_cts_not_in_seq", test_conformance_hb_cts_not_in_seq);
     CU_add_test(pSuiteRasta, "test_conformance_retrdata_keeps_original_cts", test_conformance_retrdata_keeps_original_cts);
+    CU_add_test(pSuiteRasta, "test_conformance_retrreq_in_seq_in_up", test_conformance_retrreq_in_seq_in_up);
+    CU_add_test(pSuiteRasta, "test_conformance_retrreq_not_in_seq_in_up", test_conformance_retrreq_not_in_seq_in_up);
+    CU_add_test(pSuiteRasta, "test_conformance_retrreq_in_seq_in_retrrun", test_conformance_retrreq_in_seq_in_retrrun);
+    CU_add_test(pSuiteRasta, "test_conformance_retrreq_data_not_available", test_conformance_retrreq_data_not_available);
+    CU_add_test(pSuiteRasta, "test_conformance_retrreq_in_start", test_conformance_retrreq_in_start);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

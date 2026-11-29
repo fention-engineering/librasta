@@ -108,6 +108,27 @@ void sr_add_app_messages_to_buffer(struct rasta_connection *con, struct RastaPac
     freeRastaMessageData(&received_data);
 }
 
+void sr_store_for_retransmission(struct rasta_connection *con, struct RastaByteArray *packet, uint32_t sequence_number) {
+    struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
+    allocateRastaByteArray(to_fifo, packet->length);
+    rmemcpy(to_fifo->bytes, packet->bytes, packet->length);
+    if (!fifo_push(con->fifo_retransmission, to_fifo)) {
+        // 5.5.11: the message is not available for a retransmission anymore. Remember this, so that a
+        // retransmission request covering this message leads to a DiscReq(7) (5.6.2).
+        logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA retransmission", "retransmission queue is full, message with sn = %lu cannot be retransmitted",
+                   (long unsigned int)sequence_number);
+        con->retransmission_data_lost = true;
+        con->retransmission_lost_sn = sequence_number;
+        freeRastaByteArray(to_fifo);
+        rfree(to_fifo);
+    }
+}
+
+bool sr_unconfirmed_data_available(struct rasta_connection *con, uint32_t confirmed_sequence_number) {
+    // all messages up to and including confirmed_sequence_number are confirmed (5.5.11)
+    return !con->retransmission_data_lost || (int32_t)(confirmed_sequence_number - con->retransmission_lost_sn) >= 0;
+}
+
 void sr_remove_confirmed_messages(struct rasta_connection *con) {
     // remove confirmed messages from retransmission fifo
     logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA remove confirmed", "confirming messages with SN_PDU <= %lu", (long unsigned int)con->cs_r);
@@ -131,6 +152,11 @@ void sr_remove_confirmed_messages(struct rasta_connection *con) {
         fifo_pop(con->fifo_retransmission);
         freeRastaByteArray(elem);
         rfree(elem);
+    }
+
+    if (con->retransmission_data_lost && (int32_t)(con->cs_r - con->retransmission_lost_sn) >= 0) {
+        // the lost messages have been confirmed in the meantime
+        con->retransmission_data_lost = false;
     }
 
     // sending is now possible again (space in the retransmission queue is available), so we should trigger it
@@ -223,6 +249,7 @@ void sr_reset_connection(struct rasta_connection *connection) {
     connection->current_state = RASTA_CONNECTION_CLOSED;
     connection->connected_recv_buffer_size = -1;
     connection->hb_locked = 1;
+    connection->retransmission_data_lost = false;
 
     disable_timed_event(&connection->send_heartbeat_event);
     disable_timed_event(&connection->timeout_event);
@@ -340,14 +367,7 @@ void sr_retransmit_data(rasta_connection *connection) {
         struct RastaByteArray new_p = rastaModuleToBytes(&data, &connection->redundancy_channel->hashing_context);
 
         // add packet to retrFifo again
-        struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
-        allocateRastaByteArray(to_fifo, new_p.length);
-        rmemcpy(to_fifo->bytes, new_p.bytes, new_p.length);
-        if (fifo_push(connection->fifo_retransmission, to_fifo)) {
-            logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA retransmission", "added packet %d to queue", i);
-        } else {
-            logger_log(connection->logger, LOG_LEVEL_ERROR, "RaSTA retransmission", "could not add packet to full queue");
-        }
+        sr_store_for_retransmission(connection, &new_p, data.sequence_number);
 
         // send packet
         redundancy_mux_send(connection->redundancy_channel, &data, connection->role);

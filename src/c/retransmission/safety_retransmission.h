@@ -145,6 +145,23 @@ void sr_diagnostic_update(struct rasta_connection *connection, struct RastaPacke
 void sr_restart_ti(struct rasta_connection *con);
 
 /**
+ * stores a serialized Data or RetrData message in the retransmission queue (5.5.11)
+ * @param con the connection
+ * @param packet the serialized message
+ * @param sequence_number the sequence number of the message
+ */
+void sr_store_for_retransmission(struct rasta_connection *con, struct RastaByteArray *packet, uint32_t sequence_number);
+
+/**
+ * checks whether all messages that are not confirmed by confirmed_sequence_number are still available
+ * for a retransmission (5.6.2, event "Empfang RetrReq")
+ * @param con the connection
+ * @param confirmed_sequence_number the confirmed sequence number of the retransmission request
+ * @return true if all unconfirmed data is available
+ */
+bool sr_unconfirmed_data_available(struct rasta_connection *con, uint32_t confirmed_sequence_number);
+
+/**
  * checks whether the timer T_i is armed and has expired, i.e. T_max has elapsed since the reference point CTS_R
  * @param con the connection
  * @return true if T_i has expired

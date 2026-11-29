@@ -250,12 +250,7 @@ int data_send_event(void *carry_data, int fd) {
 
             struct RastaByteArray packet = rastaModuleToBytes(&data, h->hashing_context);
 
-            struct RastaByteArray *to_fifo = rmalloc(sizeof(struct RastaByteArray));
-            allocateRastaByteArray(to_fifo, packet.length);
-            rmemcpy(to_fifo->bytes, packet.bytes, packet.length);
-            if (!fifo_push(con->fifo_retransmission, to_fifo)) {
-                logger_log(h->logger, LOG_LEVEL_INFO, "RaSTA send handler", "discarding packet because retransmission queue is full");
-            }
+            sr_store_for_retransmission(con, &packet, data.sequence_number);
 
             redundancy_mux_send(con->redundancy_channel, &data, con->role);
 

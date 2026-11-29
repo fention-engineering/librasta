@@ -169,57 +169,58 @@ int handle_data(struct rasta_connection *connection, struct RastaPacket *receive
 int handle_retrreq(struct rasta_connection *connection, struct RastaPacket *receivedPacket) {
     logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "received RetrReq");
 
-    if (sr_sn_in_seq(connection, receivedPacket)) {
-        // sn_in_seq == true
-        logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq SNinSeq");
+    switch (connection->current_state) {
+    case RASTA_CONNECTION_UP:
+    case RASTA_CONNECTION_RETRREQ:
+    case RASTA_CONNECTION_RETRRUN:
+        break;
+    case RASTA_CONNECTION_START:
+        // 5.6.2: RetrReq is not expected in state Start -> DiscReq(2)
+        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        return 0;
+    default:
+        // 5.6.2: [2] ignore in Closed and Down
+        return 0;
+    }
 
-        if (connection->current_state == RASTA_CONNECTION_RETRRUN) {
-            logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq: got RetrReq packet in RetrRun mode. closing connection.");
+    bool sn_in_seq = sr_sn_in_seq(connection, receivedPacket);
 
-            // send DiscReq to client
-            sr_close_connection(connection, RASTA_DISC_REASON_RETRFAILED, 0);
-            // printf("Connection closed / DiscReq sent!\n");
-        }
+    if (sn_in_seq && connection->current_state == RASTA_CONNECTION_RETRRUN) {
+        // 5.6.2: RetrReq with SNinSeq == true in RetrRun -> DiscReq(2)
+        logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq: got RetrReq packet in RetrRun mode. closing connection.");
+        sr_close_connection(connection, RASTA_DISC_REASON_UNEXPECTEDTYPE, 0);
+        return 0;
+    }
 
-        // set values according to 5.6.2 [3]
+    if (!sr_unconfirmed_data_available(connection, receivedPacket->confirmed_sequence_number)) {
+        // 5.6.2: not all unconfirmed data is available -> DiscReq(7)
+        logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq: requested data is not available anymore. closing connection.");
+        sr_close_connection(connection, RASTA_DISC_REASON_RETRFAILED, 0);
+        return 0;
+    }
+
+    if (sn_in_seq) {
+        // 5.6.2: [3] send RetrResp, RetrData(s), HB or Data, state is kept (Up -> Up, RetrReq -> RetrReq)
         update_connection_attrs(connection, receivedPacket);
         update_confirmed_attrs(connection, receivedPacket);
-
-        // cs_r updated, remove confirmed messages
-        sr_remove_confirmed_messages(connection);
-
-        // send retransmission response
-        sendRetransmissionResponse(connection);
-        logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "send RetrRes");
-
-        sr_retransmit_data(connection);
-
-        if (connection->current_state == RASTA_CONNECTION_UP) {
-            // change state to up
-            connection->current_state = RASTA_CONNECTION_UP;
-        } else if (connection->current_state == RASTA_CONNECTION_RETRREQ) {
-            // change state to RetrReq
-            connection->current_state = RASTA_CONNECTION_RETRREQ;
-        }
-
-        // fire connection state changed event
-        fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
     } else {
-        // sn_in_seq == false
+        // 5.6.2: [4] CS_R = CS_PDU, send RetrResp, RetrData(s), HB or Data, RetrReq -> RetrReq
         connection->cs_r = receivedPacket->confirmed_sequence_number;
+    }
 
-        // cs_r updated, remove confirmed messages
-        sr_remove_confirmed_messages(connection);
+    // cs_r updated, remove confirmed messages
+    sr_remove_confirmed_messages(connection);
 
-        // send retransmission response
-        sendRetransmissionResponse(connection);
-        logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "send RetrRes");
+    // send retransmission response, the retransmitted data and a final heartbeat
+    sendRetransmissionResponse(connection);
+    logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "send RetrRes");
+    sr_retransmit_data(connection);
 
-        sr_retransmit_data(connection);
-        // change state to RetrReq
+    if (!sn_in_seq) {
+        // the received RetrReq itself revealed missing messages
+        logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "RetrReq not in sequence, send RetrReq");
+        sendRetransmissionRequest(connection);
         connection->current_state = RASTA_CONNECTION_RETRREQ;
-
-        // fire connection state changed event
         fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
     }
 
