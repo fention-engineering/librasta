@@ -142,16 +142,24 @@ rasta_connection *rasta_connect(rasta *user_configuration) {
     return sr_connect(&user_configuration->h);
 }
 
+/**
+ * The connection is established in Up and during a retransmission (RetrReq, RetrRun), see 5.6.1
+ */
+static bool connection_established(rasta_connection *connection) {
+    return connection->current_state == RASTA_CONNECTION_UP || connection->current_state == RASTA_CONNECTION_RETRREQ ||
+           connection->current_state == RASTA_CONNECTION_RETRRUN;
+}
+
 int rasta_recv(rasta *user_configuration, rasta_connection *connection, void *buf, size_t len) {
     struct rasta_handle *h = &user_configuration->h;
     event_system *event_system = &user_configuration->rasta_lib_event_system;
 
-    while (connection->current_state == RASTA_CONNECTION_UP && sr_recv_queue_item_count(connection) == 0) {
+    while (connection_established(connection) && sr_recv_queue_item_count(connection) == 0) {
         log_main_loop_state(h, event_system, "event-system started");
         event_system_start(event_system);
     }
 
-    if (connection->current_state != RASTA_CONNECTION_UP) {
+    if (!connection_established(connection)) {
         // TODO: If sockets are broken, their event handlers have to be removed...
         return -1;
     }

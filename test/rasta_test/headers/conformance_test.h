@@ -57,3 +57,4 @@ void test_conformance_redundancy_diagnostics();
 void test_conformance_notifications();
 void test_conformance_services();
 void test_conformance_server_rejects_version();
+void test_conformance_recv_during_retransmission();

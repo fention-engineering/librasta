@@ -390,6 +390,34 @@ void test_conformance_server_rejects_version() {
     fixture_teardown();
 }
 
+void test_conformance_recv_during_retransmission() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    // the receive queue is not empty, so rasta_recv() does not run the event loop of this instance
+    rasta r;
+    memset(&r, 0, sizeof(r));
+    unsigned char buf[4];
+
+    // the connection is still established in RetrReq and RetrRun (5.6.1): ReceiveData delivers the
+    // application messages that have already been received
+    rasta_sr_state states[] = {RASTA_CONNECTION_UP, RASTA_CONNECTION_RETRREQ, RASTA_CONNECTION_RETRRUN};
+    for (unsigned int i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
+        struct RastaByteArray *msg = rmalloc(sizeof(struct RastaByteArray));
+        allocateRastaByteArray(msg, 1);
+        msg->bytes[0] = (unsigned char)(0x10 + i);
+        fifo_push(f.con.fifo_receive, msg);
+
+        f.con.current_state = states[i];
+        CU_ASSERT_EQUAL(1, rasta_recv(&r, &f.con, buf, sizeof(buf)));
+        CU_ASSERT_EQUAL(0x10 + i, buf[0]);
+    }
+
+    // a closed connection does not deliver anything
+    f.con.current_state = RASTA_CONNECTION_CLOSED;
+    CU_ASSERT_EQUAL(-1, rasta_recv(&r, &f.con, buf, sizeof(buf)));
+
+    fixture_teardown();
+}
+
 void test_conformance_hb_in_start_sets_ctsr() {
     fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
     f.con.sn_r = 501;
