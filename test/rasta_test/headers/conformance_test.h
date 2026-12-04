@@ -61,3 +61,4 @@ void test_conformance_recv_during_retransmission();
 void test_conformance_conreq_state_notifications();
 void test_conformance_flow_control_after_retrreq();
 void test_conformance_accept_after_failed_handshakes();
+void test_conformance_malformed_pdu_does_not_break_sending();

@@ -151,6 +151,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_conreq_state_notifications", test_conformance_conreq_state_notifications);
     CU_add_test(pSuiteRasta, "test_conformance_flow_control_after_retrreq", test_conformance_flow_control_after_retrreq);
     CU_add_test(pSuiteRasta, "test_conformance_accept_after_failed_handshakes", test_conformance_accept_after_failed_handshakes);
+    CU_add_test(pSuiteRasta, "test_conformance_malformed_pdu_does_not_break_sending", test_conformance_malformed_pdu_does_not_break_sending);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

@@ -1647,3 +1647,29 @@ void test_conformance_accept_after_failed_handshakes() {
     deferqueue_destroy(&f.channel.defer_q);
     fixture_teardown();
 }
+
+void test_conformance_malformed_pdu_does_not_break_sending() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+
+    // a received PDU whose length field does not match the received data
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, REMOTE_ID, 1, 2, 3, 4, &f.hashing_context);
+    struct RastaByteArray bytes = rastaModuleToBytes(&hb, &f.hashing_context);
+    hostShortTole(200, bytes.bytes);
+    struct RastaPacket parsed;
+    bytesToRastaPacket(bytes, &f.hashing_context, &parsed);
+    CU_ASSERT_FALSE(parsed.checksum_correct);
+
+    // the following PDUs are still serialized correctly
+    sendHeartbeat(&f.con, 1);
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_HB, sent.type);
+    CU_ASSERT_EQUAL(28 + 8 * f.hashing_context.hash_length, sent.length);
+    free_packet(&sent);
+
+    getRastamoduleLastError();
+    freeRastaByteArray(&bytes);
+    freeRastaByteArray(&hb.data);
+    freeRastaByteArray(&hb.checksum);
+    fixture_teardown();
+}

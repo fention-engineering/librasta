@@ -1,5 +1,7 @@
 #include "rastamodule.h"
 
+#include <stdbool.h>
+
 #include "rmemory.h"
 
 rasta_error_type rastamodule_lasterror = RASTA_ERRORS_NONE;
@@ -54,6 +56,13 @@ struct RastaByteArray allocateBytes(struct RastaPacket *packet, rasta_hashing_co
 }
 
 /**
+ * checks if the length of the packet can hold the header and the safety code
+ */
+static bool packetLengthValid(struct RastaPacket *packet, rasta_hashing_context_t *hashing_context) {
+    return packet->length >= 28 + hashing_context->hash_length * 8;
+}
+
+/**
  * Packs all fields Sn, ts, etc. excluding safety code and data into the result array
  * @param result the array to pack to
  * @param packet the packet to pack
@@ -91,7 +100,10 @@ struct RastaByteArray rastaModuleToBytes(struct RastaPacket *packet, rasta_hashi
     struct RastaByteArray result;
     result = allocateBytes(packet, hashing_context);
 
-    if (rastamodule_lasterror != RASTA_ERRORS_NONE) return result;
+    // Only the length of this packet decides whether it can be serialized. The global last error must not be used
+    // for this: it is also set by the parsing of received data and stays set until it is read, so a single malformed
+    // received PDU would otherwise prevent every following PDU from being serialized.
+    if (!packetLengthValid(packet, hashing_context)) return result;
 
     packFields(result, packet);
 
@@ -120,7 +132,10 @@ struct RastaByteArray rastaModuleToBytesNoChecksum(struct RastaPacket *packet, r
     struct RastaByteArray result;
     result = allocateBytes(packet, hashing_context);
 
-    if (rastamodule_lasterror != RASTA_ERRORS_NONE) return result;
+    // Only the length of this packet decides whether it can be serialized. The global last error must not be used
+    // for this: it is also set by the parsing of received data and stays set until it is read, so a single malformed
+    // received PDU would otherwise prevent every following PDU from being serialized.
+    if (!packetLengthValid(packet, hashing_context)) return result;
 
     packFields(result, packet);
 
