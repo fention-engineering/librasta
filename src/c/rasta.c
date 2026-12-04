@@ -58,15 +58,15 @@ rasta_connection *rasta_accept(rasta *user_configuration) {
             return connection;
         }
 
-        if (connection->tdown_expired) {
-            // T_down expired (Down -> Closed). The application is still waiting, so the connection is opened again.
+        if (connection->current_state == RASTA_CONNECTION_CLOSED) {
+            // T_down expired, the handshake failed (Table 18) or the transport channels were closed. The
+            // application is still waiting, so the connection is opened again and the server waits for a new
+            // connection request.
             continue;
         }
 
-        if (connection->current_state == RASTA_CONNECTION_DOWN) {
-            // the operation was cancelled
-            sr_reset_connection(connection);
-        }
+        // the operation was cancelled during the handshake: Down -> Closed, Start -> DiscReq(0) -> Closed
+        sr_close_connection(connection, RASTA_DISC_REASON_USERREQUEST, 0);
         return NULL;
     }
 }

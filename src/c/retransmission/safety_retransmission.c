@@ -41,19 +41,10 @@ bool sr_ti_expired(struct rasta_connection *con) {
 }
 
 int sr_handle_ti_expired(struct rasta_connection *con) {
-    bool server_handshake = con->role == RASTA_ROLE_SERVER && con->current_state == RASTA_CONNECTION_START;
-
     // 5.6.2, Table 18, event "Zeitspanne ankommende Nachrichten (T_i)": [1] send DiscReq(4) -> Closed
     fire_on_heartbeat_timeout(sr_create_notification_result(NULL, con));
     sr_close_connection(con, RASTA_DISC_REASON_TIMEOUT, 0);
     logger_log(con->logger, LOG_LEVEL_INFO, "RaSTA T_i", "T_i expired - disconnected");
-
-    if (server_handshake) {
-        // The handshake of a server failed while it is waiting in rasta_accept(). The server keeps waiting for
-        // a new connection request, so the connection is opened again (Down) and the event loop continues.
-        sr_open_server_connection(con);
-        return 0;
-    }
     return 1;
 }
 
@@ -365,7 +356,6 @@ void sr_open_server_connection(struct rasta_connection *connection) {
     redundancy_channel_init(connection->redundancy_channel);
 
     sr_change_state(connection, RASTA_CONNECTION_DOWN);
-    connection->tdown_expired = false;
 
     // 5.5.12: on entering state Down, T_down is started with 10 * T_max
     connection->tdown_event.interval = 10ull * connection->config->sending.t_max * NS_PER_MS;
@@ -735,6 +725,8 @@ bool sr_rekeying_skipped(struct rasta_connection *connection, struct RastaConfig
 }
 #endif
 
+static int sr_process_received_packet(rasta_connection *con, struct RastaPacket *receivedPacket);
+
 int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
     if (con == NULL) {
         // received packet from unknown source
@@ -743,6 +735,18 @@ int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket) {
         return 0;
     }
 
+    rasta_sr_state previous_state = con->current_state;
+    int result = sr_process_received_packet(con, receivedPacket);
+
+    if (previous_state != RASTA_CONNECTION_CLOSED && con->current_state == RASTA_CONNECTION_CLOSED) {
+        // The message closed the connection: the event loop is left, so that the operation waiting for the
+        // connection can react, e.g. rasta_accept() opens the connection again after a failed handshake.
+        return 1;
+    }
+    return result;
+}
+
+static int sr_process_received_packet(rasta_connection *con, struct RastaPacket *receivedPacket) {
     logger_log(con->logger, LOG_LEVEL_DEBUG, "RaSTA RECEIVE", "Received packet %d from %d to %d %u", receivedPacket->type, receivedPacket->sender_id, receivedPacket->receiver_id, receivedPacket->length);
 
     // 5.5.2: every received message (including ConnReq and ConnResp) is checked in the given order. A message that

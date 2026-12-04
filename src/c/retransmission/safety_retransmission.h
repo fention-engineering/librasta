@@ -69,6 +69,7 @@ int sr_send(struct rasta_handle *h, struct rasta_connection *con, struct RastaMe
  * Handle a received packet on the safety/retransmission level and check validity
  * @param con the connection on which the packet was received
  * @param receivedPacket the packet that was received
+ * @return a value != 0 if the event loop should be left, in particular if the packet closed the connection
  */
 int sr_receive(rasta_connection *con, struct RastaPacket *receivedPacket);
 

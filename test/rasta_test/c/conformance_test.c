@@ -361,7 +361,8 @@ void test_conformance_server_rejects_version() {
 
     // 5.5.8 b): the server has the higher version and rejects the connection.
     // Table 18, Down / ConnReq, version check failed: [1] send DiscReq(6) -> Closed
-    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 4711, 20, (unsigned char *)"0302", &f.hashing_context));
+    // the event loop is left, rasta_accept() then waits for a new connection request
+    CU_ASSERT_EQUAL(1, feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 4711, 20, (unsigned char *)"0302", &f.hashing_context)));
     f.info.accepted_versions = NULL;
 
     struct RastaPacket sent;
@@ -374,18 +375,8 @@ void test_conformance_server_rejects_version() {
     CU_ASSERT_EQUAL(RASTA_DISC_REASON_INCOMPATIBLEVERSION, data.reason);
     free_packet(&sent);
     CU_ASSERT_FALSE(pop_sent(&sent));
-
-    // a server waiting in rasta_accept() keeps waiting for a new connection request: the connection is
-    // opened again (Down, T_down restarted)
-    CU_ASSERT_EQUAL(RASTA_CONNECTION_DOWN, f.con.current_state);
-    CU_ASSERT_TRUE(f.con.tdown_event.enabled);
-
-    // a compatible client can connect afterwards
-    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 600, 4712, 20, (unsigned char *)"0303", &f.hashing_context));
-    CU_ASSERT_EQUAL(RASTA_CONNECTION_START, f.con.current_state);
-    CU_ASSERT_FATAL(pop_sent(&sent));
-    CU_ASSERT_EQUAL(RASTA_TYPE_CONNRESP, sent.type);
-    free_packet(&sent);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
+    CU_ASSERT_FALSE(f.con.tdown_event.enabled);
 
     fixture_teardown();
 }
@@ -941,21 +932,14 @@ void test_conformance_ti_expires_in_start() {
     CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
     fixture_teardown();
 
-    // a server waiting in rasta_accept() keeps waiting for a new connection request
+    // the same applies to a server, the event loop is left and rasta_accept() waits for a new connection request
     fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
     f.con.heartbeat_handle.logger = &f.logger;
-    f.channel.seq_rx = 5;
-    f.channel.seq_tx = 5;
-    f.channel.defer_q = deferqueue_init(2);
     carry.handle = &f.con.heartbeat_handle;
     carry.connection = &f.con;
-    CU_ASSERT_EQUAL(0, event_connection_expired(&carry, -1));
+    CU_ASSERT_EQUAL(1, event_connection_expired(&carry, -1));
     assert_sent_discreq(RASTA_DISC_REASON_TIMEOUT);
-    // the connection was closed and opened again, the server waits in Down for a new connection request
-    CU_ASSERT_EQUAL(RASTA_CONNECTION_DOWN, f.con.current_state);
-    CU_ASSERT_EQUAL(0, f.channel.seq_rx);
-    CU_ASSERT_EQUAL(0, f.channel.seq_tx);
-    deferqueue_destroy(&f.channel.defer_q);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
     fixture_teardown();
 }
 
@@ -1280,7 +1264,6 @@ void test_conformance_server_down_state() {
     f.con.tdown_carry_data.connection = &f.con;
     CU_ASSERT_EQUAL(1, event_tdown_expired(&f.con.tdown_carry_data, -1));
     CU_ASSERT_EQUAL(RASTA_CONNECTION_CLOSED, f.con.current_state);
-    CU_ASSERT_TRUE(f.con.tdown_expired);
     CU_ASSERT_FALSE(pop_sent(&sent));
 
     deferqueue_destroy(&f.channel.defer_q);
@@ -1585,5 +1568,82 @@ void test_conformance_flow_control_after_retrreq() {
     f.con.cs_r = 19;
     CU_ASSERT_FALSE(sr_flow_control_allows_sending(&f.con));
 
+    fixture_teardown();
+}
+
+/*
+ * A client that fails the handshake in several ways before it finally connects. Every step is one message
+ * received by the server, the script is driven by the event loop of rasta_accept().
+ */
+static struct {
+    int step;
+    bool reopened;
+} accept_script;
+
+static int accept_script_step(void *carry_data, int fd) {
+    (void)carry_data;
+    (void)fd;
+    int step = accept_script.step++;
+
+    if (step % 2 == 0 && f.con.current_state != RASTA_CONNECTION_DOWN) {
+        // the server does not wait for a new connection request: cancel rasta_accept() instead of hanging
+        f.con.current_state = RASTA_CONNECTION_DOWN;
+        return 1;
+    }
+    if (step == 2) {
+        accept_script.reopened = true;
+    }
+
+    uint32_t client_sn = 500 + 100 * (uint32_t)(step / 2);
+    switch (step) {
+    case 1:
+        // Table 18, Start / Data: [1] send DiscReq(2) -> Closed
+        return feed(create_data(client_sn + 1, 1000, 0, cur_timestamp(), 0x42));
+    case 3:
+        // Table 18, Start / HB with SNinSeq == false (server): [1] send DiscReq(3) -> Closed
+        return feed(createHeartbeat(LOCAL_ID, REMOTE_ID, client_sn + 7, 1000, 0, cur_timestamp(), &f.hashing_context));
+    case 5:
+        // Table 18, Start / DiscReq: [1] -> Closed
+        return feed(createDisconnectionRequest(LOCAL_ID, REMOTE_ID, client_sn + 1, 1000, 0, 0, (struct RastaDisconnectionData){0, 0}, &f.hashing_context));
+    case 7:
+        // the handshake is completed with a HB
+        return feed(createHeartbeat(LOCAL_ID, REMOTE_ID, client_sn + 1, 1000, 0, cur_timestamp(), &f.hashing_context));
+    default:
+        // even steps: a new connection request
+        return feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, client_sn, 0, 20, (unsigned char *)"0303", &f.hashing_context));
+    }
+}
+
+void test_conformance_accept_after_failed_handshakes() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_CLOSED);
+    f.info.initial_sequence_number = 1000;
+    f.channel.defer_q = deferqueue_init(2);
+    memset(&accept_script, 0, sizeof(accept_script));
+
+    rasta r;
+    memset(&r, 0, sizeof(r));
+    r.h = f.handle;
+    timed_event script = {.callback = accept_script_step, .interval = NS_PER_MS};
+    add_timed_event(&r.rasta_lib_event_system, &script);
+    enable_timed_event(&script);
+
+    // a server waiting in rasta_accept() keeps waiting for a new connection request when a handshake fails:
+    // the connection is closed according to Table 18 and opened again
+    rasta_connection *connection = rasta_accept(&r);
+    CU_ASSERT_PTR_EQUAL(&f.con, connection);
+    CU_ASSERT_EQUAL(8, accept_script.step);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_UP, f.con.current_state);
+
+    assert_sent_type(RASTA_TYPE_CONNRESP);
+    assert_sent_discreq(RASTA_DISC_REASON_UNEXPECTEDTYPE);
+    assert_sent_type(RASTA_TYPE_CONNRESP);
+    assert_sent_discreq(RASTA_DISC_REASON_SEQNERROR);
+    assert_sent_type(RASTA_TYPE_CONNRESP);
+    // no DiscReq is sent on a received DiscReq
+    assert_sent_type(RASTA_TYPE_CONNRESP);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    deferqueue_destroy(&f.channel.defer_q);
     fixture_teardown();
 }

@@ -504,11 +504,6 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
             sr_reset_connection(connection);
             sendDisconnectionRequest(connection, RASTA_DISC_REASON_INCOMPATIBLEVERSION, 0);
             redundancy_channel_close(connection, connection->redundancy_channel);
-
-            // The server is still waiting in rasta_accept(), so the connection is opened again (Down) and the
-            // server keeps waiting for a new connection request (as after a failed handshake, see
-            // sr_handle_ti_expired()). Otherwise it would remain in Closed without T_down and never return.
-            sr_open_server_connection(connection);
         }
     } else {
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Connection is in invalid state (%d) send DisconnectionRequest", connection->current_state);
