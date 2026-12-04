@@ -58,6 +58,7 @@ struct rasta_notification_result sr_create_notification_result(struct rasta_hand
     r.errors.type = connection->errors.type;
     r.errors.sn = connection->errors.sn;
     r.errors.cs = connection->errors.cs;
+    r.errors.payload = connection->errors.payload;
     r.diagnostic_interval_count = connection->diagnostic_intervals_length;
     r.diagnostic_intervals = connection->diagnostic_intervals;
     return r;

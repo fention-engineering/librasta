@@ -153,6 +153,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_accept_after_failed_handshakes", test_conformance_accept_after_failed_handshakes);
     CU_add_test(pSuiteRasta, "test_conformance_malformed_pdu_does_not_break_sending", test_conformance_malformed_pdu_does_not_break_sending);
     CU_add_test(pSuiteRasta, "test_conformance_new_connection_discards_old_state", test_conformance_new_connection_discards_old_state);
+    CU_add_test(pSuiteRasta, "test_conformance_invalid_payload_is_counted", test_conformance_invalid_payload_is_counted);
     CU_add_test(pSuiteRasta, "test_conformance_unexpected_sender_reaches_sr_layer", test_conformance_unexpected_sender_reaches_sr_layer);
 
     // Tests for OPAQUE

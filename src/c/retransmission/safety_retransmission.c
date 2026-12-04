@@ -827,15 +827,6 @@ static int sr_process_received_packet(rasta_connection *con, struct RastaPacket 
         return 0;
     }
 
-    // the payload of Data and RetrData messages has to have the structure defined in 5.5.10
-    if ((receivedPacket->type == RASTA_TYPE_DATA || receivedPacket->type == RASTA_TYPE_RETRDATA) && !messageDataValid(receivedPacket)) {
-        logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received data packet with invalid payload structure");
-
-        freeRastaByteArray(&receivedPacket->data);
-        freeRastaByteArray(&receivedPacket->checksum);
-        return 0;
-    }
-
     // check sequency number range
     if (!sr_sn_range_valid(con, &con->config->sending, receivedPacket)) {
         logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received packet sn range invalid");
@@ -854,6 +845,18 @@ static int sr_process_received_packet(rasta_connection *con, struct RastaPacket 
 
         // invalid -> increase error counter and discard packet
         con->errors.cs++;
+
+        freeRastaByteArray(&receivedPacket->data);
+        freeRastaByteArray(&receivedPacket->checksum);
+        return 0;
+    }
+
+    // The payload of Data and RetrData messages has to have the structure defined in 5.5.10. This check is done after
+    // the checks of 5.5.2 steps 1 - 4, so that their error counters are increased exactly as specified. A message
+    // with an invalid payload cannot be passed on to the application and is discarded.
+    if ((receivedPacket->type == RASTA_TYPE_DATA || receivedPacket->type == RASTA_TYPE_RETRDATA) && !messageDataValid(receivedPacket)) {
+        logger_log(con->logger, LOG_LEVEL_ERROR, "RaSTA RECEIVE", "Received data packet with invalid payload structure");
+        con->errors.payload++;
 
         freeRastaByteArray(&receivedPacket->data);
         freeRastaByteArray(&receivedPacket->checksum);

@@ -1720,6 +1720,32 @@ void test_conformance_new_connection_discards_old_state() {
     fixture_teardown();
 }
 
+void test_conformance_invalid_payload_is_counted() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_UP);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cts_r = cur_timestamp();
+
+    // the length of the application message exceeds the payload (5.5.10)
+    struct RastaPacket data = create_data(10, 16, 1234, f.con.cts_r, 0x42);
+    hostShortTole(5, data.data.bytes);
+    feed(data);
+
+    CU_ASSERT_EQUAL(1, f.con.errors.payload);
+    CU_ASSERT_EQUAL(10, f.con.sn_r);
+    CU_ASSERT_EQUAL(0, fifo_get_size(f.con.fifo_receive));
+
+    // the checks of 5.5.2 steps 1 - 4 come first: a message out of range only increases EC_SN
+    data = create_data(1000, 16, 1234, f.con.cts_r, 0x42);
+    hostShortTole(5, data.data.bytes);
+    feed(data);
+    CU_ASSERT_EQUAL(1, f.con.errors.sn);
+    CU_ASSERT_EQUAL(1, f.con.errors.payload);
+
+    fixture_teardown();
+}
+
 void test_conformance_unexpected_sender_reaches_sr_layer() {
     red_fixture_setup();
     f.channel.seq_rx = 0;

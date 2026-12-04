@@ -85,6 +85,12 @@ struct rasta_error_counters {
      * received message with unreasonable confirmed sequence number
      */
     unsigned int cs;
+
+    /**
+     * received Data or RetrData message whose payload does not have the structure of 5.5.10 (Table 16)
+     * (in addition to the counters of 5.5.5)
+     */
+    unsigned int payload;
 };
 
 /**

@@ -30,6 +30,11 @@ struct rasta_error_counter_values {
     unsigned int type;
     unsigned int sn;
     unsigned int cs;
+    /**
+     * received Data or RetrData message whose payload does not have the structure of 5.5.10 (Table 16). This
+     * counter is not defined in 5.5.5, the error counters are not compatibility relevant.
+     */
+    unsigned int payload;
 };
 
 /**
