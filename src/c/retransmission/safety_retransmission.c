@@ -341,6 +341,46 @@ static void sr_reset_connection_data(struct rasta_connection *connection) {
     disable_timed_event(&connection->send_heartbeat_event);
     disable_timed_event(&connection->timeout_event);
     disable_timed_event(&connection->tdown_event);
+    // Data must only be sent in Up, RetrReq and RetrRun (5.6.2, Table 18, service "Sende Daten")
+    disable_timed_event(&connection->send_handle.send_event);
+}
+
+static void sr_clear_byte_array_fifo(fifo_t *fifo) {
+    struct RastaByteArray *elem;
+    while (fifo != NULL && (elem = fifo_pop(fifo)) != NULL) {
+        freeRastaByteArray(elem);
+        rfree(elem);
+    }
+}
+
+static void sr_clear_send_fifo(fifo_t *fifo) {
+    struct rasta_queued_message *elem;
+    while (fifo != NULL && (elem = fifo_pop(fifo)) != NULL) {
+        freeRastaByteArray(&elem->message);
+        rfree(elem);
+    }
+}
+
+/**
+ * Discards everything that belongs to a previous connection: the queues and the protocol variables, which have to be
+ * initialized with 0 (5.6.2). Otherwise application messages of the previous connection would be sent (with a
+ * confirmed timestamp of the previous connection) or retransmitted on the new connection, unconfirmable messages
+ * would block the retransmission queue, and old received messages would be delivered as messages of the new connection.
+ */
+static void sr_reset_protocol_state(struct rasta_connection *connection) {
+    sr_clear_send_fifo(connection->fifo_send);
+    sr_clear_byte_array_fifo(connection->fifo_retransmission);
+    sr_clear_byte_array_fifo(connection->fifo_receive);
+
+    connection->sn_t = 0;
+    connection->sn_r = 0;
+    connection->cs_t = 0;
+    connection->cs_r = 0;
+    connection->ts_r = 0;
+    connection->cts_r = 0;
+    connection->cs_t_sent = 0;
+    connection->retransmission_lost_sn = 0;
+    connection->flow_control_restart_sn = 0;
 }
 
 void sr_reset_connection(struct rasta_connection *connection) {
@@ -418,6 +458,7 @@ void sr_init_connection(struct rasta_connection *connection, rasta_role role) {
     // notified about actual state changes (5.2.2). E.g. a ConnReq received in Down leads to Start, not to
     // Closed, Down and Start.
     sr_reset_connection_data(connection);
+    sr_reset_protocol_state(connection);
     connection->role = role;
 
     // 5.5.5: all error counters are reset when a connection is set up. They are kept when the connection is

@@ -1673,3 +1673,49 @@ void test_conformance_malformed_pdu_does_not_break_sending() {
     freeRastaByteArray(&hb.checksum);
     fixture_teardown();
 }
+
+void test_conformance_new_connection_discards_old_state() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_UP);
+    f.channel.defer_q = deferqueue_init(2);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    f.con.cs_t = 9;
+    f.con.ts_r = 1234;
+    f.con.cts_r = cur_timestamp();
+    // MWA is not reached by the received message, so the queued message is not sent as confirmation
+    f.con.cs_t_sent = 9;
+
+    // leftovers of the connection: an unsent and an unconfirmed application message and an unread received message
+    CU_ASSERT_EQUAL(0, send_app_message(0x42));
+    push_data_to_retransmission_queue(18);
+    feed(create_data(10, 16, 1234, f.con.cts_r, 0x43));
+    CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_send));
+    CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_retransmission));
+    CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_receive));
+    CU_ASSERT_TRUE(f.con.send_handle.send_event.enabled);
+
+    sr_disconnect(&f.con, 0);
+    assert_sent_discreq(RASTA_DISC_REASON_USERREQUEST);
+    CU_ASSERT_FALSE(f.con.send_handle.send_event.enabled);
+
+    // Table 18: no Data is sent outside of Up, RetrReq and RetrRun
+    data_send_event(&f.con.send_handle, -1);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // a new connection starts without the messages and variables of the previous one (5.6.2)
+    sr_open_server_connection(&f.con);
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_DOWN, f.con.current_state);
+    CU_ASSERT_EQUAL(0, fifo_get_size(f.con.fifo_send));
+    CU_ASSERT_EQUAL(0, fifo_get_size(f.con.fifo_retransmission));
+    CU_ASSERT_EQUAL(0, fifo_get_size(f.con.fifo_receive));
+    CU_ASSERT_EQUAL(0, f.con.sn_r);
+    CU_ASSERT_EQUAL(0, f.con.cs_r);
+    CU_ASSERT_EQUAL(0, f.con.cs_t);
+    CU_ASSERT_EQUAL(0, f.con.ts_r);
+    CU_ASSERT_EQUAL(0, f.con.cts_r);
+
+    deferqueue_destroy(&f.channel.defer_q);
+    fixture_teardown();
+}

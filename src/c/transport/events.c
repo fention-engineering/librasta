@@ -239,6 +239,13 @@ int data_send_event(void *carry_data, int fd) {
 
     rasta_connection *con = h->connection;
 
+    // 5.6.2, Table 18, service "Sende Daten": Data is only sent in Up, RetrReq and RetrRun
+    if (con->current_state != RASTA_CONNECTION_UP && con->current_state != RASTA_CONNECTION_RETRREQ &&
+        con->current_state != RASTA_CONNECTION_RETRRUN) {
+        disable_timed_event(&h->send_event);
+        return 0;
+    }
+
     unsigned int retransmission_backlog_size = sr_retransmission_queue_item_count(con);
     // Because of this condition, this method does not reliably free up space in the send queue.
     // However, we need to pass on backpressure to the caller...
