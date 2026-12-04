@@ -267,6 +267,9 @@ int handle_retrresp(struct rasta_connection *connection, struct RastaPacket *rec
         // set values according to 5.6.2 [3]
         update_connection_attrs(connection, receivedPacket);
         update_confirmed_attrs(connection, receivedPacket);
+
+        // cs_r updated, remove confirmed messages (5.5.11)
+        sr_remove_confirmed_messages(connection);
     } else {
         logger_log(connection->logger, LOG_LEVEL_ERROR, "RaSTA receive", "received packet type retr_resp, but not in state retr_req");
         close_on_message(connection, receivedPacket, RASTA_DISC_REASON_UNEXPECTEDTYPE);
@@ -308,6 +311,9 @@ int handle_retrdata(struct rasta_connection *connection, struct RastaPacket *rec
                 // set values according to 5.6.2 [3]
                 update_connection_attrs(connection, receivedPacket);
                 update_confirmed_attrs(connection, receivedPacket);
+
+                // cs_r updated, remove confirmed messages (5.5.11)
+                sr_remove_confirmed_messages(connection);
             }
         }
     } else {

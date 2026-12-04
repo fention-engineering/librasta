@@ -1772,3 +1772,22 @@ void test_conformance_unexpected_sender_reaches_sr_layer() {
 
     red_fixture_teardown();
 }
+
+void test_conformance_retrresp_removes_confirmed_messages() {
+    fixture_setup(RASTA_ROLE_CLIENT, RASTA_CONNECTION_RETRREQ);
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+    push_data_to_retransmission_queue(17);
+    push_data_to_retransmission_queue(19);
+
+    // the RetrResp confirms message 17 (5.5.11)
+    feed(createRetransmissionResponse(LOCAL_ID, REMOTE_ID, 12, 17, 0, 0, &f.hashing_context));
+
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_RETRRUN, f.con.current_state);
+    CU_ASSERT_EQUAL(1, fifo_get_size(f.con.fifo_retransmission));
+    struct RastaByteArray *remaining = fifo_peek(f.con.fifo_retransmission);
+    CU_ASSERT_EQUAL(19, leLongToHost(&remaining->bytes[12]));
+
+    fixture_teardown();
+}
