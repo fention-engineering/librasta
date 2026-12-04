@@ -328,8 +328,10 @@ void sr_change_state(struct rasta_connection *connection, rasta_sr_state state) 
     fire_on_connection_state_change(sr_create_notification_result(NULL, connection));
 }
 
-void sr_reset_connection(struct rasta_connection *connection) {
-    sr_change_state(connection, RASTA_CONNECTION_CLOSED);
+/**
+ * resets the connection data and stops the timers, without changing the state
+ */
+static void sr_reset_connection_data(struct rasta_connection *connection) {
     connection->connected_recv_buffer_size = -1;
     connection->hb_locked = 1;
     connection->retransmission_data_lost = false;
@@ -337,6 +339,11 @@ void sr_reset_connection(struct rasta_connection *connection) {
     disable_timed_event(&connection->send_heartbeat_event);
     disable_timed_event(&connection->timeout_event);
     disable_timed_event(&connection->tdown_event);
+}
+
+void sr_reset_connection(struct rasta_connection *connection) {
+    sr_change_state(connection, RASTA_CONNECTION_CLOSED);
+    sr_reset_connection_data(connection);
 }
 
 void sr_open_server_connection(struct rasta_connection *connection) {
@@ -406,7 +413,10 @@ void sr_diagnostic_interval_init(struct rasta_connection *connection, rasta_conf
 }
 
 void sr_init_connection(struct rasta_connection *connection, rasta_role role) {
-    sr_reset_connection(connection);
+    // The state is not changed here: the caller enters the next state directly, so that the application is only
+    // notified about actual state changes (5.2.2). E.g. a ConnReq received in Down leads to Start, not to
+    // Closed, Down and Start.
+    sr_reset_connection_data(connection);
     connection->role = role;
 
     // 5.5.5: all error counters are reset when a connection is set up. They are kept when the connection is

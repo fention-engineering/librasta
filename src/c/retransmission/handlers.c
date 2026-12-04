@@ -429,7 +429,7 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
         // 5.6.2: [2] -> Closed, the server only accepts connection requests in state Down
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Connection is closed, ignoring ConnectionRequest");
     } else if (connection->current_state == RASTA_CONNECTION_DOWN) {
-        // (also stops T_down)
+        // (also stops T_down, the state stays Down)
         sr_init_connection(connection, RASTA_ROLE_SERVER);
 
         // initialize seq num
@@ -437,8 +437,6 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
 
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Using %lu as initial sequence number",
                    (long unsigned int)connection->sn_t);
-
-        sr_change_state(connection, RASTA_CONNECTION_DOWN);
 
         // received packet is a ConReq -> check version
         struct RastaConnectionData connectionData = extractRastaConnectionData(receivedPacket);

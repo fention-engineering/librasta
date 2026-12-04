@@ -1535,3 +1535,20 @@ void test_conformance_services() {
 
     fixture_teardown();
 }
+
+void test_conformance_conreq_state_notifications() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_DOWN);
+    memset(&notified, 0, sizeof(notified));
+    f.con.receive_handle.handle = &f.handle;
+    f.handle.notifications.on_connection_state_change = capture_state_change;
+    f.info.initial_sequence_number = 1000;
+
+    // 5.2.2: the application is notified once per state change. Down / ConnReq -> Start is a single change,
+    // the connection does not pass through Closed and Down again
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 4711, 20, (unsigned char *)"0303", &f.hashing_context));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_START, f.con.current_state);
+    CU_ASSERT_EQUAL(1, notified.state_changes);
+    CU_ASSERT_EQUAL(RASTA_STATE_START, notified.last_state);
+
+    fixture_teardown();
+}
