@@ -136,14 +136,14 @@ struct RastaConfigRedundancyConnections {
 };
 
 /**
- * representation of the options the the crc algorithm will use
+ * representation of the options the crc algorithm will use
  */
 struct crc_options {
     /**
      * length of crc in bit
      */
     unsigned short width;
-    /*
+    /**
      * the crc polynom without msb
      */
     unsigned long polynom;
@@ -177,7 +177,7 @@ struct crc_options {
      */
     unsigned long crc_high_bit;
 
-    /*
+    /**
      * 1 if the crc lookup table has been generated, 0 otherwise
      */
     int is_table_generated;
@@ -263,7 +263,7 @@ typedef struct rasta_config_info {
     rasta_config_redundancy redundancy;
     rasta_config_redundancy redundancy_remote;
     /**
-     * includes rastanetwork, receiver and sender id
+     * includes rasta network, receiver and sender id
      * values are 0 if not set in config
      */
     rasta_config_general general;

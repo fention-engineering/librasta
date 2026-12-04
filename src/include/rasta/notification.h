@@ -5,7 +5,6 @@ extern "C" { // only need to export C interface if
              // used by C++ source code
 #endif
 
-#include <stddef.h>
 #include <stdint.h>
 
 struct rasta_connection;
@@ -116,7 +115,7 @@ typedef void (*on_receive_ptr)(struct rasta_notification_result *result);
 typedef void (*on_connection_state_change_ptr)(struct rasta_notification_result *result);
 
 /**
- * pointer to a function that will be called when diagnostic notification will be send
+ * pointer to a function that will be called when diagnostic notification will be sent.
  * first parameter is the connection that fired the event
  * second parameter is the length for the provided array
  * third parameter it the array with tracked diagnostic data
@@ -172,7 +171,7 @@ typedef void (*on_diagnostics_available_red_ptr)(redundancy_mux *, int, int, uns
  */
 struct rasta_notification_ptr {
     /**
-     * called when a application message is ready for processing
+     * called when an application message is ready for processing
      */
     on_receive_ptr on_receive;
 
@@ -192,7 +191,7 @@ struct rasta_notification_ptr {
     on_disconnection_request_received_ptr on_disconnection_request_received;
 
     /**
-     * called when a diagnostic notification of the redundancy layer occures
+     * called when a diagnostic notification of the redundancy layer occurs
      */
     on_diagnostics_available_red_ptr on_redundancy_diagnostic_notification;
 

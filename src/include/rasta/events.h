@@ -69,7 +69,7 @@ void disable_fd_event(fd_event *event);
 
 /**
  * Add a timed event to an event system.
- * A event can only be in one event system at a time.
+ * An event can only be in one event system at a time.
  * (not thread safe)
  * @param ev_sys the event will be added to this event system
  * @param event the event to add
@@ -86,7 +86,7 @@ void remove_timed_event(event_system *ev_sys, timed_event *event);
 
 /**
  * Add a fd event to an event system.
- * A event can only be in one event system at a time.
+ * An event can only be in one event system at a time.
  * (not thread safe)
  * @param ev_sys the event will be added to this event system
  * @param event the event to add
