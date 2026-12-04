@@ -231,6 +231,10 @@ int handle_retrreq(struct rasta_connection *connection, struct RastaPacket *rece
     // cs_r updated, remove confirmed messages
     sr_remove_confirmed_messages(connection);
 
+    // 5.5.9 rule 4: on receipt of a RetrReq, up to N_sendmax messages may be sent again without confirmation
+    connection->flow_control_restarted = true;
+    connection->flow_control_restart_sn = connection->sn_t;
+
     // send retransmission response, the retransmitted data and a final heartbeat
     sendRetransmissionResponse(connection);
     logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA receive", "send RetrRes");

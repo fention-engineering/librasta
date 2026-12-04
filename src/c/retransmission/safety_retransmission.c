@@ -130,7 +130,17 @@ bool sr_flow_control_allows_sending(struct rasta_connection *con) {
     }
     // 5.5.9 rule 1: the number of sent and unconfirmed messages must not exceed N_sendmax of the receiver.
     // All messages up to and including CS_R are confirmed, SN_T is the next sequence number to send.
-    uint32_t unconfirmed = (uint32_t)(con->sn_t - 1 - con->cs_r);
+    uint32_t first_unconfirmed = con->cs_r + 1;
+    if (con->flow_control_restarted) {
+        // 5.5.9 rule 4: after a RetrReq, only the messages sent from then on count (modulo 2^32)
+        if ((int32_t)(con->flow_control_restart_sn - first_unconfirmed) > 0) {
+            first_unconfirmed = con->flow_control_restart_sn;
+        } else {
+            // the partner has confirmed messages sent after the RetrReq, CS_R is the reference again
+            con->flow_control_restarted = false;
+        }
+    }
+    uint32_t unconfirmed = (uint32_t)(con->sn_t - first_unconfirmed);
     return unconfirmed < (uint32_t)con->connected_recv_buffer_size;
 }
 
@@ -335,6 +345,7 @@ static void sr_reset_connection_data(struct rasta_connection *connection) {
     connection->connected_recv_buffer_size = -1;
     connection->hb_locked = 1;
     connection->retransmission_data_lost = false;
+    connection->flow_control_restarted = false;
 
     disable_timed_event(&connection->send_heartbeat_event);
     disable_timed_event(&connection->timeout_event);

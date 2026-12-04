@@ -1552,3 +1552,38 @@ void test_conformance_conreq_state_notifications() {
 
     fixture_teardown();
 }
+
+void test_conformance_flow_control_after_retrreq() {
+    setup_retrreq_scenario(RASTA_CONNECTION_UP);
+    // the receiver accepts at most 5 unconfirmed messages
+    f.con.connected_recv_buffer_size = 5;
+    CU_ASSERT_EQUAL(0, send_app_message(0x01));
+    CU_ASSERT_EQUAL(0, send_app_message(0x02));
+    CU_ASSERT_EQUAL(0, send_app_message(0x03));
+
+    // RetrResp(20), RetrData(21), RetrData(22) are sent. 6 messages after CS_PDU = 16 are unconfirmed, but
+    // 5.5.9 rule 4: on receipt of a RetrReq, up to N_sendmax messages may be sent again without confirmation.
+    // Only the messages sent after the RetrReq count, so the queued data closes the retransmission (5.5.11).
+    feed(createRetransmissionRequest(LOCAL_ID, REMOTE_ID, 10, 16, 0, 0, &f.hashing_context));
+
+    assert_sent_type(RASTA_TYPE_RETRRESP);
+    assert_sent_type(RASTA_TYPE_RETRDATA);
+    assert_sent_type(RASTA_TYPE_RETRDATA);
+    assert_sent_type(RASTA_TYPE_DATA);
+    struct RastaPacket sent;
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // 5.5.9 rule 1 still applies to the messages sent after the RetrReq: 4 are unconfirmed, one more may be sent
+    sr_flush_send_queue(&f.con);
+    assert_sent_type(RASTA_TYPE_DATA);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+    CU_ASSERT_EQUAL(1, sr_send_queue_item_count(&f.con));
+
+    // once the partner confirms messages sent after the RetrReq, CS_R is the reference again
+    f.con.cs_r = 22;
+    CU_ASSERT_TRUE(sr_flow_control_allows_sending(&f.con));
+    f.con.cs_r = 19;
+    CU_ASSERT_FALSE(sr_flow_control_allows_sending(&f.con));
+
+    fixture_teardown();
+}

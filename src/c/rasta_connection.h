@@ -182,6 +182,18 @@ typedef struct rasta_connection {
     uint32_t cs_t_sent;
 
     /**
+     * 5.5.9 rule 4: after a RetrReq has been received, up to N_sendmax messages may be sent again without
+     * confirmation. While set, only the messages from flow_control_restart_sn on count as unconfirmed, until
+     * the partner confirms one of them.
+     */
+    bool flow_control_restarted;
+
+    /**
+     * SN_T at the time the last RetrReq was received, see flow_control_restarted
+     */
+    uint32_t flow_control_restart_sn;
+
+    /**
      * defines if who started the connection
      * Client: Connection request sent
      * Server: Connection request received
