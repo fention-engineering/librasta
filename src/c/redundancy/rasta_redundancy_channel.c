@@ -44,6 +44,11 @@ int redundancy_channel_connect(redundancy_mux *mux, rasta_redundancy_channel *ch
 }
 
 void redundancy_channel_close(rasta_connection *conn, rasta_redundancy_channel *red_channel) {
+    // f_cleanup() (6.6.4.4.2): messages waiting in the defer queue are not delivered anymore after the channel has
+    // been closed, so the queue is cleared and the timer of the event deferTmo is stopped
+    deferqueue_clear(&red_channel->defer_q);
+    disable_timed_event(&conn->defer_timeout_event);
+
     for (unsigned int i = 0; i < red_channel->transport_channel_count; ++i) {
         rasta_transport_channel *channel = &red_channel->transport_channels[i];
         logger_log(red_channel->mux->logger, LOG_LEVEL_DEBUG, "RaSTA RedMux remove channel", "closing transport channel %u/%u", i + 1, red_channel->transport_channel_count);

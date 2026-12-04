@@ -1791,3 +1791,20 @@ void test_conformance_retrresp_removes_confirmed_messages() {
 
     fixture_teardown();
 }
+
+void test_conformance_redundancy_close_clears_defer_queue() {
+    red_fixture_setup();
+    f.channel.seq_rx = 10;
+    f.channel.seq_tx = 5;
+
+    red_f_receiveData(&f.con, &f.channel, red_packet(12), 0);
+    CU_ASSERT_EQUAL(1, f.channel.defer_q.count);
+    CU_ASSERT_TRUE(f.con.defer_timeout_event.enabled);
+
+    // f_cleanup(): deferred messages are not delivered after the channel has been closed
+    redundancy_channel_close(&f.con, &f.channel);
+    CU_ASSERT_EQUAL(0, f.channel.defer_q.count);
+    CU_ASSERT_FALSE(f.con.defer_timeout_event.enabled);
+
+    red_fixture_teardown();
+}

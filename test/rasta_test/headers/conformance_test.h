@@ -66,3 +66,4 @@ void test_conformance_new_connection_discards_old_state();
 void test_conformance_invalid_payload_is_counted();
 void test_conformance_unexpected_sender_reaches_sr_layer();
 void test_conformance_retrresp_removes_confirmed_messages();
+void test_conformance_redundancy_close_clears_defer_queue();

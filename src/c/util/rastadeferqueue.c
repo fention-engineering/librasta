@@ -164,6 +164,10 @@ unsigned long deferqueue_get_ts(struct defer_queue *queue, unsigned long seq_nr)
 }
 
 void deferqueue_clear(struct defer_queue *queue) {
-    // just set count to 0, elements that are in the queue will be overridden
+    // the queue owns the carried SR layer PDUs of its entries
+    for (unsigned int i = 0; i < queue->count; ++i) {
+        freeRastaByteArray(&queue->elements[i].packet.data.data);
+        freeRastaByteArray(&queue->elements[i].packet.data.checksum);
+    }
     queue->count = 0;
 }

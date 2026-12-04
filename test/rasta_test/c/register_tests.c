@@ -156,6 +156,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_invalid_payload_is_counted", test_conformance_invalid_payload_is_counted);
     CU_add_test(pSuiteRasta, "test_conformance_unexpected_sender_reaches_sr_layer", test_conformance_unexpected_sender_reaches_sr_layer);
     CU_add_test(pSuiteRasta, "test_conformance_retrresp_removes_confirmed_messages", test_conformance_retrresp_removes_confirmed_messages);
+    CU_add_test(pSuiteRasta, "test_conformance_redundancy_close_clears_defer_queue", test_conformance_redundancy_close_clears_defer_queue);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

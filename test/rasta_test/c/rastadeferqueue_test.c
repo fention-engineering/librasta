@@ -258,11 +258,13 @@ void test_deferqueue_sorted() {
 void test_deferqueue_clear() {
     struct defer_queue queue_to_test = deferqueue_init(3);
 
-    struct RastaRedundancyPacket packet;
+    // deferqueue_clear() releases the carried PDUs of the entries
+    struct RastaRedundancyPacket packet = {0};
     packet.sequence_number = 3;
+    allocateRastaByteArray(&packet.data.data, 4);
     unsigned long ts_1 = 2;
 
-    struct RastaRedundancyPacket packet2;
+    struct RastaRedundancyPacket packet2 = {0};
     packet2.sequence_number = 1;
     unsigned long ts_2 = 3;
 
