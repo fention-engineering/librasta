@@ -63,3 +63,4 @@ void test_conformance_flow_control_after_retrreq();
 void test_conformance_accept_after_failed_handshakes();
 void test_conformance_malformed_pdu_does_not_break_sending();
 void test_conformance_new_connection_discards_old_state();
+void test_conformance_unexpected_sender_reaches_sr_layer();

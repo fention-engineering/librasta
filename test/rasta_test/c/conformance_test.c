@@ -1719,3 +1719,30 @@ void test_conformance_new_connection_discards_old_state() {
     deferqueue_destroy(&f.channel.defer_q);
     fixture_teardown();
 }
+
+void test_conformance_unexpected_sender_reaches_sr_layer() {
+    red_fixture_setup();
+    f.channel.seq_rx = 0;
+    f.channel.seq_tx = 1;
+    f.con.sn_r = 10;
+    f.con.sn_t = 20;
+    f.con.cs_r = 15;
+
+    // a PDU with an unexpected sender identifier on the transport channel of this redundancy channel
+    struct RastaPacket hb = createHeartbeat(LOCAL_ID, 0x99, 10, 16, 0, 0, &f.hashing_context);
+    struct RastaRedundancyPacket packet;
+    createRedundancyPacket(0, &hb, f.info.redundancy.crc_type, &packet);
+    struct RastaByteArray wire = rastaRedundancyPacketToBytes(&packet, &f.hashing_context);
+    freeRastaByteArray(&hb.data);
+    freeRastaByteArray(&hb.checksum);
+
+    receive_packet(&f.con, &f.mux, &f.transport, wire.bytes, wire.length);
+    freeRastaByteArray(&wire);
+
+    // the redundancy layer processes it (4.1), the SR layer discards it and increases EC_address (5.5.2 step 2)
+    CU_ASSERT_EQUAL(1, f.channel.seq_rx);
+    CU_ASSERT_EQUAL(1, f.con.errors.address);
+    CU_ASSERT_EQUAL(10, f.con.sn_r);
+
+    red_fixture_teardown();
+}

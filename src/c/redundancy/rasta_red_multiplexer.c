@@ -97,19 +97,12 @@ int receive_packet(rasta_connection *connection, redundancy_mux *mux, rasta_tran
 
         struct RastaRedundancyPacket receivedPacket;
         handle_received_data(mux, buffer + read_offset, currentPacketSize, &receivedPacket);
-        rasta_redundancy_channel *channel = NULL;
-        if (mux->redundancy_channel->associated_id == receivedPacket.data.sender_id) {
-            channel = mux->redundancy_channel;
-        }
-        if (channel == NULL) {
-            // Discard incoming packet
-            logger_log(mux->logger, LOG_LEVEL_INFO, "RaSTA RedMux receive", "unable to resolve redundancy channel for sender %u", receivedPacket.data.sender_id);
-            freeRastaByteArray(&receivedPacket.data.data);
-            freeRastaByteArray(&receivedPacket.data.checksum);
-        } else {
-            // If this turned out to be a new connection or new application data, break from processing
-            result |= red_f_receiveData(connection, channel, receivedPacket, transport_channel->id);
-        }
+        // The transport channel identifies the redundancy channel. The redundancy layer does not know the layout of
+        // the SR layer PDU (4.1), so the sender identifier is not evaluated here: a PDU with an unexpected sender is
+        // processed like any other PDU (SeqRX, defer queue) and discarded by the authenticity check of the SR layer
+        // (5.5.2 step 2), which increases the error counter EC_address.
+        // If this turned out to be a new connection or new application data, break from processing
+        result |= red_f_receiveData(connection, mux->redundancy_channel, receivedPacket, transport_channel->id);
 
         len_remaining -= currentPacketSize;
         read_offset += currentPacketSize;
