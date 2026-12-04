@@ -145,6 +145,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_conformance_redundancy_diagnostics", test_conformance_redundancy_diagnostics);
     CU_add_test(pSuiteRasta, "test_conformance_notifications", test_conformance_notifications);
     CU_add_test(pSuiteRasta, "test_conformance_services", test_conformance_services);
+    CU_add_test(pSuiteRasta, "test_conformance_server_rejects_version", test_conformance_server_rejects_version);
 
     // Tests for OPAQUE
 #ifdef ENABLE_OPAQUE

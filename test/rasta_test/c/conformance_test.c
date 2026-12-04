@@ -349,6 +349,47 @@ void test_conformance_conreq_initializes_csr_and_ctsr() {
     fixture_teardown();
 }
 
+void test_conformance_server_rejects_version() {
+    fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_DOWN);
+    f.info.initial_sequence_number = 1000;
+    f.con.tdown_event.enabled = true;
+
+    // only the own version is configured as accepted
+    char accepted[1][5] = {"0303"};
+    f.info.accepted_versions = accepted;
+    f.info.accepted_version_count = 1;
+
+    // 5.5.8 b): the server has the higher version and rejects the connection.
+    // Table 18, Down / ConnReq, version check failed: [1] send DiscReq(6) -> Closed
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 500, 4711, 20, (unsigned char *)"0302", &f.hashing_context));
+    f.info.accepted_versions = NULL;
+
+    struct RastaPacket sent;
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_DISCREQ, sent.type);
+    CU_ASSERT_EQUAL(1000, sent.sequence_number);
+    // category [1]: CS_T = SN_PDU, the DiscReq confirms the ConnReq
+    CU_ASSERT_EQUAL(500, sent.confirmed_sequence_number);
+    struct RastaDisconnectionData data = extractRastaDisconnectionData(&sent);
+    CU_ASSERT_EQUAL(RASTA_DISC_REASON_INCOMPATIBLEVERSION, data.reason);
+    free_packet(&sent);
+    CU_ASSERT_FALSE(pop_sent(&sent));
+
+    // a server waiting in rasta_accept() keeps waiting for a new connection request: the connection is
+    // opened again (Down, T_down restarted)
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_DOWN, f.con.current_state);
+    CU_ASSERT_TRUE(f.con.tdown_event.enabled);
+
+    // a compatible client can connect afterwards
+    feed(createConnectionRequest(LOCAL_ID, REMOTE_ID, 600, 4712, 20, (unsigned char *)"0303", &f.hashing_context));
+    CU_ASSERT_EQUAL(RASTA_CONNECTION_START, f.con.current_state);
+    CU_ASSERT_FATAL(pop_sent(&sent));
+    CU_ASSERT_EQUAL(RASTA_TYPE_CONNRESP, sent.type);
+    free_packet(&sent);
+
+    fixture_teardown();
+}
+
 void test_conformance_hb_in_start_sets_ctsr() {
     fixture_setup(RASTA_ROLE_SERVER, RASTA_CONNECTION_START);
     f.con.sn_r = 501;

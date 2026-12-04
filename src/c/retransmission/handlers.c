@@ -494,7 +494,19 @@ void handle_conreq(struct rasta_connection *connection, struct RastaPacket *rece
             freeRastaByteArray(&conresp.checksum);
         } else {
             logger_log(connection->logger, LOG_LEVEL_INFO, "RaSTA HANDLE: ConnectionRequest", "Version unacceptable - sending DisconnectionRequest");
-            close_on_message(connection, receivedPacket, RASTA_DISC_REASON_INCOMPATIBLEVERSION);
+
+            // Table 18, Down / ConnReq, version check failed: [1] send DiscReq(6) -> Closed. sr_close_connection()
+            // does not send a DiscReq in state Down, so the connection is closed here. Category [1]: CS_T = SN_PDU.
+            connection->cs_t = receivedPacket->sequence_number;
+            sr_report_diagnostics_on_close(connection);
+            sr_reset_connection(connection);
+            sendDisconnectionRequest(connection, RASTA_DISC_REASON_INCOMPATIBLEVERSION, 0);
+            redundancy_channel_close(connection, connection->redundancy_channel);
+
+            // The server is still waiting in rasta_accept(), so the connection is opened again (Down) and the
+            // server keeps waiting for a new connection request (as after a failed handshake, see
+            // sr_handle_ti_expired()). Otherwise it would remain in Closed without T_down and never return.
+            sr_open_server_connection(connection);
         }
     } else {
         logger_log(connection->logger, LOG_LEVEL_DEBUG, "RaSTA HANDLE: ConnectionRequest", "Connection is in invalid state (%d) send DisconnectionRequest", connection->current_state);
