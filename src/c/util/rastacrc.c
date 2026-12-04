@@ -6,7 +6,7 @@
  * @param n the number of bits that will be reflected
  * @return the calculated value
  */
-unsigned long reflect(unsigned long crc_in, int n) {
+static unsigned long reflect(unsigned long crc_in, int n) {
     unsigned long j = 1;
     unsigned long crc_out = 0;
 
@@ -19,7 +19,7 @@ unsigned long reflect(unsigned long crc_in, int n) {
     return (crc_out);
 }
 
-struct crc_options crc_init_opt_a() {
+struct crc_options crc_init_opt_a(void) {
     struct crc_options options = {0};
     options.width = 0;
 
@@ -28,7 +28,7 @@ struct crc_options crc_init_opt_a() {
     return options;
 }
 
-struct crc_options crc_init_opt_b() {
+struct crc_options crc_init_opt_b(void) {
     struct crc_options options;
 
     options.width = 32;
@@ -48,7 +48,7 @@ struct crc_options crc_init_opt_b() {
     return options;
 }
 
-struct crc_options crc_init_opt_c() {
+struct crc_options crc_init_opt_c(void) {
     struct crc_options options;
 
     options.width = 32;
@@ -68,7 +68,7 @@ struct crc_options crc_init_opt_c() {
     return options;
 }
 
-struct crc_options crc_init_opt_d() {
+struct crc_options crc_init_opt_d(void) {
     struct crc_options options;
 
     options.width = 16;
@@ -88,7 +88,7 @@ struct crc_options crc_init_opt_d() {
     return options;
 }
 
-struct crc_options crc_init_opt_e() {
+struct crc_options crc_init_opt_e(void) {
     struct crc_options options;
 
     options.width = 16;
@@ -117,7 +117,6 @@ void crc_generate_table(struct crc_options *options) {
     }
 
     // generate table
-    unsigned long bit;
 
     for (int i = 0; i < 256; i++) {
 
@@ -128,7 +127,7 @@ void crc_generate_table(struct crc_options *options) {
         crc <<= options->width - 8;
 
         for (int j = 0; j < 8; j++) {
-            bit = crc & options->crc_high_bit;
+            const unsigned long bit = crc & options->crc_high_bit;
             crc <<= 1;
             if (bit) crc ^= options->polynom;
         }
