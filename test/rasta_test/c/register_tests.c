@@ -74,6 +74,7 @@ void cunit_register() {
     CU_add_test(pSuiteRasta, "test_deferqueue_get_ts", test_deferqueue_get_ts);
     CU_add_test(pSuiteRasta, "test_deferqueue_clear", test_deferqueue_clear);
     CU_add_test(pSuiteRasta, "test_deferqueue_get_ts_doesnt_contain", test_deferqueue_get_ts_doesnt_contain);
+    CU_add_test(pSuiteRasta, "test_deferqueue_sorted_across_timestamp_overflow", test_deferqueue_sorted_across_timestamp_overflow);
 
     // Tests for the FIFO
     CU_add_test(pSuiteRasta, "test_push", test_push);

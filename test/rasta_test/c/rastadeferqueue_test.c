@@ -314,3 +314,31 @@ void test_deferqueue_get_ts_doesnt_contain() {
 
     deferqueue_destroy(&queue_to_test);
 }
+
+void test_deferqueue_sorted_across_timestamp_overflow() {
+    struct defer_queue queue_to_test = deferqueue_init(3);
+
+    // the 32 bit millisecond timestamps overflow (5.5.6.1). A message received just before the overflow is
+    // older than the messages received after it, so it stays the first element (T_seq, 6.6.1).
+    struct RastaRedundancyPacket packet;
+    packet.sequence_number = 1;
+    struct RastaRedundancyPacket packet2;
+    packet2.sequence_number = 2;
+    struct RastaRedundancyPacket packet3;
+    packet3.sequence_number = 3;
+
+    deferqueue_add(&queue_to_test, packet, 0xFFFFFFF0);
+    deferqueue_add(&queue_to_test, packet2, 0x00000005);
+    deferqueue_add(&queue_to_test, packet3, 0xFFFFFFFA);
+
+    CU_ASSERT_EQUAL(queue_to_test.elements[0].packet.sequence_number, 1);
+    CU_ASSERT_EQUAL(queue_to_test.elements[1].packet.sequence_number, 3);
+    CU_ASSERT_EQUAL(queue_to_test.elements[2].packet.sequence_number, 2);
+
+    // the order is kept when an element is removed
+    deferqueue_remove(&queue_to_test, 1);
+    CU_ASSERT_EQUAL(queue_to_test.elements[0].packet.sequence_number, 3);
+    CU_ASSERT_EQUAL(queue_to_test.elements[1].packet.sequence_number, 2);
+
+    deferqueue_destroy(&queue_to_test);
+}

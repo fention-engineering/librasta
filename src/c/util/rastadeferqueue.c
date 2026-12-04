@@ -22,10 +22,17 @@ int find_index(struct defer_queue *queue, unsigned long seq_nr) {
 }
 
 int cmpfkt(const void *a, const void *b) {
-    long long a_ts = (long long)((struct rasta_redundancy_packet_wrapper *)a)->received_timestamp;
-    long long b_ts = (long long)((struct rasta_redundancy_packet_wrapper *)b)->received_timestamp;
+    uint32_t a_ts = (uint32_t)((struct rasta_redundancy_packet_wrapper *)a)->received_timestamp;
+    uint32_t b_ts = (uint32_t)((struct rasta_redundancy_packet_wrapper *)b)->received_timestamp;
 
-    return (int)(a_ts - b_ts);
+    // The 32 bit millisecond timestamps overflow (5.5.6.1), so they are compared by their distance modulo 2^32:
+    // a timestamp less than 2^31 ms ahead of the other one is newer. This is evaluated in unsigned arithmetic,
+    // which is well defined, instead of relying on the conversion of an out of range value to int.
+    uint32_t distance = a_ts - b_ts;
+    if (distance == 0) {
+        return 0;
+    }
+    return distance < 0x80000000u ? 1 : -1;
 }
 
 /**

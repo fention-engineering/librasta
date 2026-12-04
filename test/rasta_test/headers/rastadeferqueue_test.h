@@ -69,3 +69,4 @@ void test_deferqueue_get_ts();
  * test if the retrieval of timestamp is working as expected when the seq nr is not in the queue
  */
 void test_deferqueue_get_ts_doesnt_contain();
+void test_deferqueue_sorted_across_timestamp_overflow();
