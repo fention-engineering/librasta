@@ -161,10 +161,11 @@ void wolfssl_start_client(WOLFSSL_CTX **ctx, const rasta_config_tls *tls_config,
 }
 
 void wolfssl_send(WOLFSSL *ssl, unsigned char *message, size_t message_len) {
+    // MSG_NOSIGNAL: a connection closed by the peer must not raise SIGPIPE
+    wolfSSL_SetIOWriteFlags(ssl, MSG_NOSIGNAL);
     if (wolfSSL_write(ssl, message, (int)message_len) != (int)message_len) {
+        // A failed send only affects this transport channel (6.1), a broken connection is detected when receiving
         fprintf(stderr, "WolfSSL write error!\n");
-        // TODO: Signal connection broken
-        abort();
     }
 }
 
@@ -173,12 +174,17 @@ void wolfssl_send_dtls(rasta_transport_channel *transport_channel, unsigned char
         wolfSSL_dtls_set_peer(transport_channel->ssl, receiver, sizeof(*receiver));
 
         if (wolfSSL_connect(transport_channel->ssl) != SSL_SUCCESS) {
+            // e.g. the peer is not reachable yet: the message is lost on this transport channel, the handshake is
+            // retried with the next message
             int connect_error = wolfSSL_get_error(transport_channel->ssl, 0);
             fprintf(stderr, "WolfSSL connect error: %s\n", wolfSSL_ERR_reason_error_string(connect_error));
-            abort();
+            return;
         }
 
-        tls_pin_certificate(transport_channel->ssl, transport_channel->tls_config->peer_tls_cert_path);
+        if (!tls_pin_certificate(transport_channel->ssl, transport_channel->tls_config->peer_tls_cert_path)) {
+            // TODO: a DTLS session with a wrong peer certificate cannot be recovered yet
+            abort();
+        }
 
         transport_channel->tls_state = RASTA_TLS_CONNECTION_ESTABLISHED;
 
@@ -211,8 +217,9 @@ ssize_t wolfssl_receive_tls(WOLFSSL *ssl, unsigned char *received_message, size_
         if (readErr == SOCKET_PEER_CLOSED_E) {
             return -1;
         } else if (readErr != SSL_ERROR_WANT_READ && readErr != SSL_ERROR_WANT_WRITE) {
+            // the TLS connection cannot be used anymore, it is treated like a closed connection
             fprintf(stderr, "WolfSSL decryption failed: %s.\n", wolfSSL_ERR_reason_error_string(readErr));
-            abort();
+            return -1;
         }
     }
 
@@ -262,7 +269,7 @@ void generate_certificate_digest(WOLFSSL_X509 *peer_cert,
     }
 }
 
-void tls_pin_certificate(WOLFSSL *ssl, const char *peer_tls_cert_path) {
+bool tls_pin_certificate(WOLFSSL *ssl, const char *peer_tls_cert_path) {
     if (peer_tls_cert_path != NULL) {
         // public key pinning: check TLS public key of peer
         unsigned char peer_digest_buffer[SHA256_BUFFER_LENGTH_BYTES], pinned_digest_buffer[SHA256_BUFFER_LENGTH_BYTES];
@@ -281,10 +288,13 @@ void tls_pin_certificate(WOLFSSL *ssl, const char *peer_tls_cert_path) {
             fprintf(stderr, "Certificate Pinning error - peer certificate hash does not match!\n");
             logger_hexdump(&sha_logger, LOG_LEVEL_DEBUG, peer_digest_buffer, peer_digest_buffer_size, "Peer certificate (digest)");
             logger_hexdump(&sha_logger, LOG_LEVEL_DEBUG, pinned_digest_buffer, pinned_digest_buffer_size, "Pinned certificate (digest)");
-            abort();
+            wolfSSL_X509_free(pinned_cert);
+            wolfSSL_X509_free(peer_cert);
+            return false;
         }
 
         wolfSSL_X509_free(pinned_cert);
         wolfSSL_X509_free(peer_cert);
     }
+    return true;
 }

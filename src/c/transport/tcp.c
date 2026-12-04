@@ -24,8 +24,9 @@ int tcp_accept(rasta_transport_socket *transport_socket) {
     socklen_t sender_len = sizeof(empty_sockaddr_in);
     int socket;
     if ((socket = accept(transport_socket->file_descriptor, (struct sockaddr *)&empty_sockaddr_in, &sender_len)) < 0) {
+        // e.g. the peer has already reset the connection: not fatal, the listening socket stays usable
         perror("tcp failed to accept connection");
-        abort();
+        return -1;
     }
 
     return socket;
@@ -46,9 +47,10 @@ ssize_t tcp_receive(rasta_transport_channel *transport_channel, unsigned char *r
 }
 
 void tcp_send(rasta_transport_channel *transport_channel, unsigned char *message, size_t message_len) {
-    if (send(transport_channel->file_descriptor, message, message_len, 0) < 0) {
+    // MSG_NOSIGNAL: a connection closed by the peer must not raise SIGPIPE. A failed send only affects this
+    // transport channel (6.1), the broken connection is detected when receiving.
+    if (send(transport_channel->file_descriptor, message, message_len, MSG_NOSIGNAL) < 0) {
         perror("failed to send data");
-        abort();
     }
 }
 

@@ -26,6 +26,17 @@ int channel_accept_event(void *carry_data, int _fd) {
 
     struct sockaddr_in addr;
     int fd = transport_accept(data->socket, &addr);
+    if (fd < 0) {
+        // accepting failed (e.g. connection reset by the peer or failed TLS handshake), keep listening
+        logger_log(data->h->mux.logger, LOG_LEVEL_INFO, "RaSTA RedMux accept", "Accepting a connection failed");
+#ifdef ENABLE_TLS
+        if (data->socket->ssl != NULL) {
+            wolfSSL_free(data->socket->ssl);
+            data->socket->ssl = NULL;
+        }
+#endif
+        return 0;
+    }
 
     char str[INET_ADDRSTRLEN];
     inet_ntop(AF_INET, &addr.sin_addr, str, INET_ADDRSTRLEN);
@@ -82,6 +93,12 @@ int channel_receive_event(void *carry_data, int fd) {
     inet_ntop(AF_INET, &sender.sin_addr, str, INET_ADDRSTRLEN);
 
     rasta_transport_channel *transport_channel = data->channel;
+
+    if (transport_channel == NULL && len <= 0) {
+        // UDP and DTLS: a failed receive (e.g. an ICMP error for a sent datagram), an empty datagram or a record that
+        // could not be decrypted does not break the socket. It must stay usable for all transport channels (6.1).
+        return 0;
+    }
 
     if (transport_channel == NULL) {
         // We will only enter this branch for UDP and DTLS

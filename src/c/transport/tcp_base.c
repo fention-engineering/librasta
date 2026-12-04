@@ -38,11 +38,16 @@ void transport_listen(rasta_transport_socket *socket) {
 
 int transport_accept(rasta_transport_socket *socket, struct sockaddr_in *addr) {
     int fd = tcp_accept(socket);
+    if (fd < 0) {
+        return -1;
+    }
 
     socklen_t addr_size = sizeof(struct sockaddr_in);
     if (getpeername(fd, (struct sockaddr *)addr, &addr_size) != 0) {
+        // the peer has closed the connection in the meantime
         perror("tcp failed to resolve peer name");
-        abort();
+        bsd_close(fd);
+        return -1;
     }
 
     return fd;

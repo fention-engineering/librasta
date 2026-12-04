@@ -85,8 +85,9 @@ void bsd_send(int file_descriptor, unsigned char *message, size_t message_len, c
 
 void bsd_send_sockaddr(int file_descriptor, unsigned char *message, size_t message_len, struct sockaddr_in receiver) {
     if (sendto(file_descriptor, message, message_len, 0, (struct sockaddr *)&receiver, sizeof(receiver)) < 0) {
+        // e.g. the network is unreachable: this only affects this transport channel, the redundancy layer
+        // masks the loss (6.1)
         perror("failed to send data");
-        abort();
     }
 }
 

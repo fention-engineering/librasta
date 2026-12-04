@@ -107,14 +107,16 @@ int tcp_accept(rasta_transport_socket *socket) {
     socklen_t sender_len = sizeof(empty_sockaddr_in);
     int socket_fd;
     if ((socket_fd = accept(socket->file_descriptor, (struct sockaddr *)&empty_sockaddr_in, &sender_len)) < 0) {
+        // e.g. the peer has already reset the connection: not fatal, the listening socket stays usable
         perror("tcp failed to accept connection");
-        abort();
+        return -1;
     }
 
     /* Create a WOLFSSL object */
     if ((socket->ssl = wolfSSL_new(socket->ctx)) == NULL) {
         fprintf(stderr, "ERROR: failed to create WOLFSSL object\n");
-        abort();
+        bsd_close(socket_fd);
+        return -1;
     }
 
     /* Attach wolfSSL to the socket */
@@ -123,13 +125,15 @@ int tcp_accept(rasta_transport_socket *socket) {
 
     /* Establish TLS connection */
     int ret = wolfSSL_accept(socket->ssl);
-    if (ret != WOLFSSL_SUCCESS) {
+    if (ret != WOLFSSL_SUCCESS || !tls_pin_certificate(socket->ssl, socket->tls_config->peer_tls_cert_path)) {
+        // a failed handshake or a wrong peer certificate rejects only this connection
         fprintf(stderr, "wolfSSL_accept error = %d\n",
                 wolfSSL_get_error(socket->ssl, ret));
-        abort();
+        wolfSSL_free(socket->ssl);
+        socket->ssl = NULL;
+        bsd_close(socket_fd);
+        return -1;
     }
-
-    tls_pin_certificate(socket->ssl, socket->tls_config->peer_tls_cert_path);
 
     set_tls_async(socket_fd, socket->ssl);
 
@@ -198,7 +202,11 @@ int tcp_connect(rasta_transport_channel *channel) {
         return 1;
     }
 
-    tls_pin_certificate(channel->ssl, channel->tls_config->peer_tls_cert_path);
+    if (!tls_pin_certificate(channel->ssl, channel->tls_config->peer_tls_cert_path)) {
+        wolfSSL_free(channel->ssl);
+        channel->ssl = NULL;
+        return 1;
+    }
     set_tls_async(channel->file_descriptor, channel->ssl);
 
     channel->connected = true;

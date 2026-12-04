@@ -14,7 +14,7 @@
 #include "bsd_utils.h"
 #include "ssl_utils.h"
 
-static void get_client_addr_from_socket(const rasta_transport_socket *transport_socket, struct sockaddr_in *client_addr, socklen_t *addr_len) {
+static bool get_client_addr_from_socket(const rasta_transport_socket *transport_socket, struct sockaddr_in *client_addr, socklen_t *addr_len) {
     ssize_t received_bytes;
     char buffer;
     // wait for the first byte of the DTLS Client hello to identify the prospective client
@@ -22,9 +22,11 @@ static void get_client_addr_from_socket(const rasta_transport_socket *transport_
                               (struct sockaddr *)client_addr, addr_len);
 
     if (received_bytes < 0) {
+        // e.g. an ICMP error reported for a previously sent datagram
         perror("No clients waiting to connect");
-        abort();
+        return false;
     }
+    return true;
 }
 
 static void wolfssl_accept(rasta_transport_socket *transport_socket) {
@@ -33,7 +35,10 @@ static void wolfssl_accept(rasta_transport_socket *transport_socket) {
 
     // need to open UDP "connection" and accept client before the remaining methods (send / receive) work as expected by RaSTA
 
-    get_client_addr_from_socket(transport_socket, &client_addr, &addr_len);
+    if (!get_client_addr_from_socket(transport_socket, &client_addr, &addr_len)) {
+        // TODO: a failed DTLS handshake is still fatal
+        abort();
+    }
     // we have received a client hello and can now accept the connection
 
     if (connect(transport_socket->file_descriptor, (struct sockaddr *)&client_addr, sizeof(client_addr)) != 0) {
@@ -49,17 +54,23 @@ static void wolfssl_accept(rasta_transport_socket *transport_socket) {
         abort();
     }
 
-    tls_pin_certificate(transport_socket->ssl, transport_socket->tls_config->peer_tls_cert_path);
+    if (!tls_pin_certificate(transport_socket->ssl, transport_socket->tls_config->peer_tls_cert_path)) {
+        // TODO: a failed DTLS handshake is still fatal
+        abort();
+    }
 
     set_dtls_async(transport_socket->file_descriptor, transport_socket->ssl);
 }
 
-static size_t wolfssl_receive_dtls(rasta_transport_socket *transport_socket, unsigned char *received_message, size_t max_buffer_len, struct sockaddr_in *sender) {
+static ssize_t wolfssl_receive_dtls(rasta_transport_socket *transport_socket, unsigned char *received_message, size_t max_buffer_len, struct sockaddr_in *sender) {
     int receive_len, received_total = 0;
     socklen_t sender_size = sizeof(*sender);
     struct receive_event_data *data = &transport_socket->receive_event_data;
 
-    get_client_addr_from_socket(transport_socket, sender, &sender_size);
+    if (!get_client_addr_from_socket(transport_socket, sender, &sender_size)) {
+        // nothing to receive, the error only affects this transport channel
+        return 0;
+    }
 
     // find the transport channel corresponding to this socket
     rasta_transport_channel *channel = find_channel_by_ip_address(data->h, *sender);
@@ -99,8 +110,8 @@ static size_t wolfssl_receive_dtls(rasta_transport_socket *transport_socket, uns
         if (receive_len < 0) {
             int readErr = wolfSSL_get_error(transport_socket->ssl, 0);
             if (readErr != SSL_ERROR_WANT_READ && readErr != SSL_ERROR_WANT_WRITE) {
+                // the record is discarded, like a datagram with a wrong check code
                 fprintf(stderr, "WolfSSL decryption failed: %s.\n", wolfSSL_ERR_reason_error_string(readErr));
-                abort();
             }
         }
     }
@@ -125,7 +136,7 @@ void udp_close(rasta_transport_socket *transport_socket) {
     bsd_close(transport_socket->file_descriptor);
 }
 
-size_t udp_receive(rasta_transport_socket *transport_socket, unsigned char *received_message, size_t max_buffer_len, struct sockaddr_in *sender) {
+ssize_t udp_receive(rasta_transport_socket *transport_socket, unsigned char *received_message, size_t max_buffer_len, struct sockaddr_in *sender) {
     return wolfssl_receive_dtls(transport_socket, received_message, max_buffer_len, sender);
 }
 

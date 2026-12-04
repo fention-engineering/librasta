@@ -19,7 +19,7 @@ void handle_tls_mode(rasta_transport_socket *transport_socket);
  * @param sender information about the sender of the data will be stored here
  * @return the amount of received bytes
  */
-size_t udp_receive(rasta_transport_socket *transport_socket, unsigned char *received_message, size_t max_buffer_len, struct sockaddr_in *sender);
+ssize_t udp_receive(rasta_transport_socket *transport_socket, unsigned char *received_message, size_t max_buffer_len, struct sockaddr_in *sender);
 
 /**
  * Sends a message via the given file descriptor to a @p host and @p port

@@ -40,4 +40,8 @@ void wolfssl_cleanup_channel(rasta_transport_channel *transport_channel);
 
 void wolfssl_cleanup_socket(rasta_transport_socket *transport_socket);
 
-void tls_pin_certificate(WOLFSSL *ssl, const char *peer_tls_cert_path);
+/**
+ * checks the certificate of the peer against the pinned certificate (if configured)
+ * @return true if the certificate matches or no certificate is pinned
+ */
+bool tls_pin_certificate(WOLFSSL *ssl, const char *peer_tls_cert_path);
