@@ -17,7 +17,6 @@
 #include <rasta/config.h>
 
 #include "../../../src/c/experimental/key_exchange.h"
-#include "../../../src/c/util/rastacrc.h"
 
 struct LineParser {
     char buf[CONFIG_BUFFER_LENGTH];

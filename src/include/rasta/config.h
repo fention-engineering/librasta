@@ -188,6 +188,41 @@ struct crc_options {
 };
 
 /**
+ * initializes crc options as in 6.3.6 a)
+ * no checksum is used (width = 0)
+ * @return configured crc_options struct
+ */
+struct crc_options crc_init_opt_a(void);
+
+/**
+ * initializes crc options as in 6.3.6 b)
+ * width=32, polynom=0xEE5B42FD, initial=initial_optimized=0, refin=refout=0, final_xor=0
+ * @return configured crc_options struct
+ */
+struct crc_options crc_init_opt_b(void);
+
+/**
+ * initializes crc options as in 6.3.6 c)
+ * width=32, polynom=0x1EDC6F41, initial=0x2A26F826, initial_optimized=0xFFFFFFFF, refin=refout=1, final_xor=0xFFFFFFFF
+ * @return configured crc_options struct
+ */
+struct crc_options crc_init_opt_c(void);
+
+/**
+ * initializes crc options as in 6.3.6 d)
+ * width=16, polynom=0x1021, initial=initial_optimized=0, refin=refout=1, final_xor=0
+ * @return configured crc_options struct
+ */
+struct crc_options crc_init_opt_d(void);
+
+/**
+ * initializes crc options as in 6.3.6 e)
+ * width=16, polynom=0x8005, initial=initial_optimized=0, refin=refout=1, final_xor=0
+ * @return configured crc_options struct
+ */
+struct crc_options crc_init_opt_e(void);
+
+/**
  * defined in 7.3
  */
 typedef struct rasta_config_redundancy {
